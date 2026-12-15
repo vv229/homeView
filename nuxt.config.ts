@@ -9,6 +9,8 @@ export default defineNuxtConfig({
   routeRules: {
     '/account': { headers: { 'Cache-Control':'private, no-store' } },
     '/shop': { headers: { 'Cache-Control':'private, no-store' } },
+    '/sysadmin': { headers: { 'Cache-Control':'private, no-store' } },
+    '/sysadmin/**': { headers: { 'Cache-Control':'private, no-store' } },
     '/forum': { headers: { 'Cache-Control':'private, no-store' } },
     '/forum/**': { headers: { 'Cache-Control':'private, no-store' } },
   },

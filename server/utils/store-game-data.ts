@@ -92,6 +92,13 @@ export async function getStoreCharacters(user:LinkedUser | undefined, guid?:numb
     WHERE a.id=? AND a.username=? AND UNIX_TIMESTAMP(a.joindate)=? AND c.deleteDate IS NULL AND c.name<>'' ` +
     (guid!==undefined?'AND c.guid=? ':'')+'ORDER BY c.level DESC,c.guid LIMIT 50',params)
 }
+export async function getStoreServiceCharacter(user:LinkedUser|undefined,guid:number) {
+  if(!user?.game_account_id||!user.game_account_joined||user.game_status!=='created') return undefined
+  return (await selectGame<StoreCharacter & {online:number;atLogin:number}>(`SELECT c.guid,c.name,c.level,c.online,c.at_login AS atLogin
+    FROM acore_characters.characters c JOIN acore_auth.account a ON a.id=c.account
+    WHERE a.id=? AND a.username=? AND UNIX_TIMESTAMP(a.joindate)=? AND c.guid=?
+      AND c.deleteDate IS NULL AND c.name<>''`,[user.game_account_id,user.username.toUpperCase(),Number(user.game_account_joined),guid]))[0]
+}
 export async function getStoreItems(ids:number[]) {
   const keys=[...new Set(ids)]
   if(!keys.length) return []
@@ -128,4 +135,22 @@ export async function pendingWorldItems(term:string, after:number) {
   }
   const items=found.slice(0,24).map(({id,name,displayId,itemClass})=>({id,name,displayId,itemClass}))
   return {items,next:found.length>24 ? items[items.length-1]!.id : null}
+}
+
+export async function readWorldHeirlooms() {
+  // Quality 7 is the WotLK heirloom quality. Include custom server items, not
+  // merely a fixed list of retail IDs. The game connection has SELECT only.
+  const select=async (localized:boolean)=>{
+    const name=localized ? "COALESCE(NULLIF(l.Name,''),t.name)" : 't.name'
+    const join=localized ? "LEFT JOIN acore_world.item_template_locale l ON l.ID=t.entry AND l.locale='zhCN' " : ''
+    return (await shopGamePool().execute<PendingWorldItem[]>(
+      'SELECT t.entry AS id,'+name+' AS name,t.displayid AS displayId,t.class AS itemClass FROM acore_world.item_template t '+join+
+      'WHERE t.Quality=7 AND t.entry>0 ORDER BY t.entry'))[0]
+  }
+  try { return await select(true) }
+  catch(e) {
+    const code=(e as {code?:string})?.code
+    if(!['ER_TABLEACCESS_DENIED_ERROR','ER_COLUMNACCESS_DENIED_ERROR','ER_NO_SUCH_TABLE','ER_BAD_FIELD_ERROR'].includes(code??'')) throw e
+    return select(false)
+  }
 }

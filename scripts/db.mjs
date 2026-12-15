@@ -41,6 +41,9 @@ try {
   if(!productHave.has('catalog_image')) await db.query("ALTER TABLE shop_products ADD catalog_image VARCHAR(240) NOT NULL DEFAULT ''")
   if(!productHave.has('compare_cost')) await db.query("ALTER TABLE shop_products ADD compare_cost INT UNSIGNED NULL")
   if(!productHave.has('listed_at')) await db.query("ALTER TABLE shop_products ADD listed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP")
+  if(!productHave.has('game_service')) await db.query("ALTER TABLE shop_products ADD game_service VARCHAR(20) NULL")
+  const serviceSql=await readFile(new URL('../database/shop-services.sql',import.meta.url),'utf8')
+  for(const statement of serviceSql.split(/;\s*(?:\r?\n|$)/).map(s=>s.trim()).filter(Boolean)) await db.query(statement)
   if (process.argv.includes('--demo')) {
     const username = process.env.DEMO_USERNAME
     const password = process.env.DEMO_PASSWORD

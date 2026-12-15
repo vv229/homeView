@@ -166,7 +166,7 @@ async function write(event: H3Event, action: string) {
         if (existing.product_id !== productId) fail(409,'该请求已用于其他商品。')
         return { ok:true, id:existing.id }
       }
-      const [item] = await rows<{ name:string; cost:number; stock:number }>('SELECT name,cost,stock FROM shop_products WHERE id=? AND active=TRUE AND game_item_id IS NULL FOR UPDATE',[productId],db)
+      const [item] = await rows<{ name:string; cost:number; stock:number }>('SELECT name,cost,stock FROM shop_products WHERE id=? AND active=TRUE AND game_item_id IS NULL AND game_service IS NULL FOR UPDATE',[productId],db)
       if (!item || item.stock < 1) fail(409,'商品已下架或兑换完毕。')
       if (account.balance < item.cost) fail(409,'积分不足。')
       await change('UPDATE points_accounts SET balance=balance-? WHERE user_id=?',[item.cost,user.id],db)

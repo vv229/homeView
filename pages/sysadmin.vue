@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { storeServices, type StoreService } from '~/shared/store-services'
 import { friendlyError } from '~/shared/community'
 import { catalogCategories, catalogCategory, type CatalogCategory } from '~/shared/store-catalog'
 type User={id:number;username:string;display_name:string;verified:number;game_status:string;game_account_id:number|null;balance:number}
 type Post={id:number;title:string;author:string;hidden:number}
-type Goods={id:number;sku:string;name:string;description:string;cost:number;stock:number;active:number;game_item_id:number|null;game_item_count:number;category:CatalogCategory;catalog_tag:string;catalog_image:string;compare_cost:number|null}
-type Order={id:number;user_id:number;character_name:string;total_cost:number;state:string;created_at:string}
+type Goods={id:number;sku:string;name:string;description:string;cost:number;stock:number;active:number;game_item_id:number|null;game_item_count:number;game_service?:string|null;category:CatalogCategory;catalog_tag:string;catalog_image:string;compare_cost:number|null}
+type Order={game_service:StoreService|null;id:number;user_id:number;character_name:string;total_cost:number;state:string;created_at:string}
 useSeoMeta({title:'SysAdmin',robots:'noindex, nofollow'})
 const search=ref('')
 const querySearch=ref('')
@@ -68,7 +69,7 @@ const states:Record<string,string>={not_created:'未建号',processing:'处理�
   <div v-if="error" class="notice" role="alert">{{ friendlyError(error) }} <NuxtLink to="/account" class="text-link">前往账户</NuxtLink></div>
   <template v-else-if="data">
    <nav class="tabs" aria-label="后台板块">
-    <button v-for="[key,title] in [['users','账号与积分'],['posts','论坛管理'],['pending-items','待上架游戏物品'],['goods','商品管理'],['orders','发货订单']]" :key="key" type="button" class="tab" :class="{active:tab===key}" @click="switchTab(key!)">{{ title }}</button>
+    <button v-for="[key,title] in [['users','账号与积分'],['posts','论坛管理'],['pending-items','待上架游戏物品'],['goods','商品管理'],['orders','兑换订单']]" :key="key" type="button" class="tab" :class="{active:tab===key}" @click="switchTab(key!)">{{ title }}</button>
    </nav>
    <p v-if="notice" class="notice" role="alert">{{ notice }}</p>
    <p v-if="feedback" class="success" role="status">{{ feedback }}</p>
@@ -108,7 +109,7 @@ const states:Record<string,string>={not_created:'未建号',processing:'处理�
     <div class="actions" aria-label="物品分页"><button type="button" class="button quiet" :disabled="pendingLoading || pendingHistory.length===1" @click="findPending(-1)">上一页</button><span>第 {{ pendingHistory.length }} 页</span><button type="button" class="button quiet" :disabled="pendingLoading || pendingResults?.next==null" @click="findPending(1)">下一页</button></div>
    </section>
    <section v-else-if="tab==='goods'" class="panel section-card page-stack">
-    <h2>{{ product.id ? '编辑商品' : '新建商品' }}</h2>
+    <div class="section-header"><h2>{{ product.id ? '编辑商品' : '新建商品' }}</h2><NuxtLink class="text-link" to="/sysadmin/heirlooms">传家宝上架工具 →</NuxtLink></div>
     <form class="form-grid" @submit.prevent="submit('product',{...product,fromPending},()=>{Object.assign(product,blank());fromPending=false;pendingResults=null})">
      <div class="split"><label>SKU<input v-model="product.sku" maxlength="50" required></label><label>名称<input v-model="product.name" maxlength="100" required></label></div>
      <label>说明<input v-model="product.description" maxlength="240" required></label>
@@ -118,13 +119,13 @@ const states:Record<string,string>={not_created:'未建号',processing:'处理�
      <div class="split"><label>原积分价（选填）<input v-model.number="product.compare_cost" type="number" :min="Number(product.cost)+1" max="100000000" placeholder="留空不显示划线价"></label><label>商品图路径（选填）<input v-model="product.catalog_image" maxlength="240" placeholder="/shop-art/example.webp"></label></div>
      <div class="actions"><label class="check"><input v-model="product.active" type="checkbox"> 上架</label><button class="button primary" :disabled="pending">保存商品</button><button type="button" class="button quiet" @click="Object.assign(product,blank());fromPending=false">清空</button></div>
     </form>
-    <ul class="mini-list"><li v-for="item in data.products" :key="item.id"><div><strong>{{ item.name }} · {{ item.sku }}</strong><br><span class="muted">{{ item.active ? '已上架' : '已下架' }} · {{ catalogCategory(item.category).label }} · {{ item.cost }} 积分 · 库存 {{ item.stock }} · {{ item.game_item_id ? '物品 #'+item.game_item_id : '未关联游戏物品' }}</span></div><div class="actions"><button class="button quiet" @click="edit(item)">编辑</button><button class="button quiet" :disabled="pending || (!item.active && !item.game_item_id)" @click="submit('product-active',{id:item.id,active:!item.active})">{{ item.active ? '下架' : '上架' }}</button></div></li></ul>
+    <ul class="mini-list"><li v-for="item in data.products" :key="item.id"><div><strong>{{ item.name }} · {{ item.sku }}</strong><br><span class="muted">{{ item.active ? '已上架' : '已下架' }} · {{ catalogCategory(item.category).label }} · {{ item.cost }} 积分 · 库存 {{ item.stock }} · {{ item.game_service ? '原生角色服务' : item.game_item_id ? '物品 #'+item.game_item_id : '未关联游戏物品' }}</span></div><div class="actions"><button v-if="!item.game_service" class="button quiet" @click="edit(item)">编辑</button><button class="button quiet" :disabled="pending || (!item.active && !item.game_item_id && !item.game_service)" @click="submit('product-active',{id:item.id,active:!item.active})">{{ item.active ? '下架' : '上架' }}</button></div></li></ul>
    </section>
    <section v-else class="panel section-card page-stack">
     <h2>发货订单</h2>
-    <p class="muted">结果待核对时，请先查看游戏内邮件，不会自动重发。</p>
+    <p class="muted">结果待核对时，物品订单请检查游戏内邮件，角色服务请检查对应角色的登录服务状态。均不会自动重发。</p>
     <p v-if="!data.orders.length" class="muted">暂无订单。</p>
-    <ul class="mini-list"><li v-for="order in data.orders" :key="order.id"><span>#{{ order.id }} · {{ order.character_name }} · {{ order.total_cost }} 积分 · 账号 #{{ order.user_id }}</span><strong>{{ states[order.state] ?? order.state }}</strong></li></ul>
+    <ul class="mini-list"><li v-for="order in data.orders" :key="order.id"><span>#{{ order.id }} · {{ order.character_name }} · {{ order.total_cost }} 积分 · 账号 #{{ order.user_id }} · {{ order.game_service ? storeServices[order.game_service]?.name : '邮件物品' }}</span><strong>{{ order.game_service && order.state==='sent' ? '服务已激活' : states[order.state] ?? order.state }}</strong></li></ul>
    </section>
   </template>
  </div>

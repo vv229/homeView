@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { catalogCategory, validShopImage } from '~/shared/store-catalog'
-const props=defineProps<{category?:string;src?:string|null;name:string}>()
+import type { StoreService } from '~/shared/store-services'
+const props=defineProps<{category?:string;src?:string|null;name:string;service?:StoreService|null}>()
 const failed=ref(false)
 watch(()=>props.src,()=>{failed.value=false})
 const category=computed(()=>catalogCategory(props.category))
@@ -22,6 +23,30 @@ const image=computed(()=>!failed.value&&validShopImage(props.src)?props.src:null
         <path class="mid" d="M51 40h18l2 12 20 29-6 14H36l-6-14 20-28Z"/>
         <path class="high" d="M45 70q15 11 32 1l10 15-5 5H39l-5-5Z M53 24h16l2 6H50Z"/>
         <circle cx="63" cy="82" r="4" class="far"/><circle cx="55" cy="72" r="3" class="high"/>
+      </g>
+      <g v-else-if="service==='customize'">
+        <path class="far" d="M25 40 44 27 60 35 76 27 95 40 87 71 73 97 60 105 47 97 33 71Z"/>
+        <path class="mid" d="m32 44 13-8 15 7 15-7 13 8-7 26-12 22-9 6-9-6-12-22Z"/>
+        <path class="far" d="M40 55 54 61 54 68 41 65ZM80 55 66 61 66 68 79 65Z"/>
+        <path class="high" d="m59 49 5 11-5 11-4-11ZM46 82l14 7 14-7-4 9-10 5-10-5Z"/>
+      </g>
+      <g v-else-if="service==='race'">
+        <path class="far" d="m23 82 8-12 13-7-6-12-2-15 10-10 13 3 7 11-5 15-6 10 8 8-1 19H22Z"/>
+        <path class="mid" d="M61 88V68l10-9-4-19 9-7 6 9 5-15 16-5-10 20-1 14-5 10 13 6 7 16Z"/>
+        <path class="high" d="m29 75 9-6 6 6-6 5ZM74 45l9 3-7 4ZM22 61l9-8v5h9v6h-9v5ZM95 56l-10 8v-5h-8v-6h8v-5Z"/>
+      </g>
+      <g v-else-if="service==='faction'">
+        <path fill="#345e9b" stroke="#83caff" stroke-width="1.5" d="M28 25h34v39L45 78 28 64Z"/>
+        <path fill="#8d353c" stroke="#ff959c" stroke-width="1.5" d="M65 35h32v39L81 88 65 74Z"/>
+        <path fill="#d4efff" d="m45 35 3 9 10 3-10 3-3 9-3-9-9-3 9-3Z"/>
+        <path fill="#ffd0bb" d="m81 45 9 9-9 12-9-12Z"/>
+        <path class="high" d="M36 89h29v-7l14 12-14 11v-7H36Z"/>
+      </g>
+      <g v-else-if="service==='rename'">
+        <path class="far" d="M24 54h60l-6 15 7 19-10 9H28l-9-8 10-14Z"/>
+        <path class="mid" d="M33 58h45l-6 11 6 17-6 6H31l-4-4 9-13Z"/>
+        <path class="high" d="M35 76h27v4H35Zm-2 8h33v4H33ZM65 75l9-29 21-21 8 1-1 12-16 22-12 8Z"/>
+        <path class="far" d="m66 73 20-28 10-11-10 16-8 10-7 14Z"/>
       </g>
       <g v-else-if="category.key==='service'">
         <path class="far" d="M35 29 92 17l-5 68-15 13-44 9 10-16Z"/>

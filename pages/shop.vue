@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { type Product, type Order, type Viewer, shortDate, friendlyError } from '~/shared/community'
+import { isStoreService, storeServices, type StoreService } from '~/shared/store-services'
 import { catalogCategories, catalogCategory, type CatalogCategory } from '~/shared/store-catalog'
 useSeoMeta({title:'积分商店'})
-type Item = Product & { game_item_id:number|null; game_item_count:number; category:CatalogCategory; catalog_image:string; catalog_tag:string; compare_cost:number|null; listed_at:string }
-type Line = Pick<Item,'id'|'name'|'cost'|'stock'|'game_item_id'|'game_item_count'> & { quantity:number; active:boolean }
+type Item = Product & { game_item_id:number|null; game_item_count:number; game_service:StoreService|null; category:CatalogCategory; catalog_image:string; catalog_tag:string; compare_cost:number|null; listed_at:string }
+type Line = Pick<Item,'id'|'name'|'cost'|'stock'|'game_item_id'|'game_item_count'|'game_service'> & { quantity:number; active:boolean }
 type State = 'pending'|'sending'|'sent'|'review'
 type Checkout = { user:Viewer|null; balance:number|null; shippingEnabled:boolean; products:Item[]; cart:Line[];
-  characters:{guid:number;name:string;level:number}[]; orders:{id:number;character_name:string;total_cost:number;state:State;created_at:string}[]; gameLinkRequired:boolean; characterError?:string|null }
+  characters:{guid:number;name:string;level:number}[]; orders:{id:number;character_name:string;total_cost:number;state:State;created_at:string;game_service?:StoreService|null}[]; gameLinkRequired:boolean; characterError?:string|null }
 const { data, error, status, refresh } = await useFetch<Checkout>('/api/checkout')
 const { data: legacy, refresh: refreshLegacy }=await useFetch<{orders:Order[]}>('/api/community/shop')
 const { pending:demoPending, message:demoMessage, feedback:demoFeedback, submit }=useCommunityMutation()
@@ -15,6 +16,13 @@ const demoKeys=new Map<number,string>()
 const busy=ref(false), notice=ref(''), success=ref(''), guid=ref<number|''>(''), password=ref('')
 const confirm=ref(false), uncertain=ref(false)
 const cart=computed(()=>data.value?.cart ?? [])
+const serviceLine=computed(()=>cart.value.find(line=>line.game_service))
+const canCart=(p:Item|Line)=>!!p.game_item_id||isStoreService(p.game_service)
+const lineLimit=(p:Item|Line)=>Math.min(p.stock,p.game_service?1:12)
+function orderLabel(state:State,service:boolean) {
+  if(!service) return states[state]
+  return {pending:'已扣积分，等待处理',sending:'正在激活服务',sent:'已激活，下一次登录时完成',review:'服务结果待管理员核对'}[state]
+}
 const total=computed(()=>cart.value.reduce((sum,line)=>sum+line.cost*line.quantity,0))
 const allProducts=computed(()=>data.value?.products ?? [])
 const activeCategory=ref<'all'|CatalogCategory>('all')
@@ -72,16 +80,16 @@ function clearFilters() { activeCategory.value='all'; keyword.value='';pickPrice
 const shippingIssue=computed(()=>{
   if (!data.value) return '暂未加载商店数据。'
   if (!data.value.user) return '请先登录再结算。'
-  if (!cart.value.length) return data.value.products.some(p=>p.game_item_id && p.stock>0)
-    ? '购物车为空，请先加入可发游戏邮件的商品。'
-    : '没有在售的游戏邮件商品。请让 SysAdmin 上架商品并填写游戏物品 ID 和库存。演示商品不走此结算。'
-  if (!data.value.shippingEnabled) return '游戏邮件发货未启用。请先配置 SOAP，再启用 AC_SHOP_DELIVERY_ENABLED。'
+  if (!cart.value.length) return data.value.products.some(p=>canCart(p) && p.stock>0)
+    ? '购物车为空，请先加入可兑换的商品或服务。'
+    : '没有可兑换的商品或服务。演示商品不走此结算。'
+  if (!data.value.shippingEnabled) return '游戏兑换未启用。请先配置 SOAP，再启用 AC_SHOP_DELIVERY_ENABLED。'
   if (data.value.user.game_status!=='created') return '请先在「我的账户」补建游戏账号。'
   if (data.value.gameLinkRequired) return '请先验证你的游戏账号。'
   if (data.value.characterError) return data.value.characterError
   if (!data.value.characters.length) return '尚无可收件的游戏角色，请先在游戏内创建一个角色。'
   if (!data.value.characters.some(c=>c.guid===guid.value)) return '请选择收件角色。'
-  if (cart.value.some(x=>!x.active || !x.game_item_id || x.quantity>x.stock)) return '购物车里有下架或库存不足的商品，请先调整。'
+  if (cart.value.some(x=>!x.active || !canCart(x) || x.quantity>lineLimit(x))) return '购物车里有下架或库存不足的商品，请先调整。'
   if ((data.value.balance ?? 0)<total.value) return '可用积分不足。'
   return ''
 })
@@ -132,11 +140,12 @@ function checkout() {
   if (!confirm.value || shippingIssue.value || !cart.value.length || !target.value) return
   const identity=orderIdentity.value
   const requestKey=requestToken(identity)
+  const service=!!serviceLine.value
   return mutate({action:'checkout',guid:target.value.guid,requestKey,expectedTotal:total.value},result=>{
     confirm.value=false; uncertain.value=false
     tokens.delete(identity)
     try { sessionStorage.removeItem('homeview-checkout:'+identity) } catch {}
-    success.value='订单 #'+result.id+'：'+(result.state ? states[result.state] : '已受理，请查看订单。')
+    success.value='订单 #'+result.id+'：'+(result.state ? orderLabel(result.state,service) : '已受理，请查看订单。')
   },e=>{
     const status=(e as {statusCode?:number;status?:number})?.statusCode ?? (e as {status?:number})?.status
     uncertain.value=!status||status>=500
@@ -145,7 +154,7 @@ function checkout() {
 }
 function resumePending(id:number) {
   return mutate({action:'resume-pending',id},result=>{
-    success.value='订单 #'+id+'：'+(result.state ? states[result.state] : '请查看订单。')
+    success.value='订单 #'+id+'：'+(result.state ? orderLabel(result.state,!!data.value?.orders.find(o=>o.id===id)?.game_service) : '请查看订单。')
   })
 }
 function redeemDemo() {
@@ -220,16 +229,16 @@ function redeemDemo() {
         </div>
         <div v-if="displayed.length" class="store-grid">
           <article v-for="item in displayed" :key="item.id" class="store-product">
-            <StoreArtwork :category="item.category" :src="item.catalog_image" :name="item.name" />
+            <StoreArtwork :category="item.category" :src="item.catalog_image" :name="item.name" :service="item.game_service" />
             <div class="store-product-body">
               <div class="store-product-heading"><h3>{{ item.name }}</h3>
-                <p class="store-product-meta">{{ item.catalog_tag || catalogCategory(item.category).label }}<span v-if="!item.game_item_id"> · 演示，不发货</span><span v-else-if="item.game_item_count>1"> · 每份 {{ item.game_item_count }} 件</span></p>
+                <p class="store-product-meta">{{ item.catalog_tag || catalogCategory(item.category).label }}<span v-if="item.game_service"> · 下次登录使用</span><span v-else-if="!item.game_item_id"> · 演示，不发货</span><span v-else-if="item.game_item_count>1"> · 每份 {{ item.game_item_count }} 件</span></p>
                 <p v-if="item.description" class="store-product-description">{{ item.description }}</p>
               </div>
               <div class="store-product-footer">
                 <div class="store-price-line"><strong>{{ item.cost }}</strong><span>积分</span><del v-if="item.compare_cost && item.compare_cost>item.cost" :aria-label="'原价 '+item.compare_cost+' 积分'">{{ item.compare_cost }}</del></div>
                 <template v-if="data?.user">
-                  <button v-if="item.game_item_id" class="button secondary store-add" type="button" :disabled="busy || demoPending || !item.stock || (cart.find(x=>x.id===item.id)?.quantity ?? 0)>=Math.min(item.stock,12)"
+                  <button v-if="canCart(item)" class="button secondary store-add" type="button" :disabled="busy || demoPending || !item.stock || (cart.find(x=>x.id===item.id)?.quantity ?? 0)>=lineLimit(item)"
                     @click="quantity(item.id,(cart.find(x=>x.id===item.id)?.quantity ?? 0)+1)">{{ item.stock ? '加入购物车' : '已兑完' }}</button>
                   <button v-else class="button secondary store-add" type="button" :disabled="busy || demoPending || !item.stock || (data.balance ?? 0)<item.cost"
                     @click="selected=item; notice=''; success=''; demoMessage=''; demoFeedback=''">演示兑换</button>
@@ -260,7 +269,7 @@ function redeemDemo() {
             <div class="actions">
               <button type="button" class="button quiet" :disabled="busy || demoPending" :aria-label="'减少 '+line.name" @click="quantity(line.id,line.quantity-1)">−</button>
               <span>{{ line.quantity }}</span>
-              <button type="button" class="button quiet" :disabled="busy || demoPending || !line.active || line.quantity>=Math.min(line.stock,12)" :aria-label="'增加 '+line.name" @click="quantity(line.id,line.quantity+1)">+</button>
+              <button type="button" class="button quiet" :disabled="busy || demoPending || !line.active || line.quantity>=lineLimit(line)" :aria-label="'增加 '+line.name" @click="quantity(line.id,line.quantity+1)">+</button>
               <button type="button" class="button quiet" :disabled="busy || demoPending" @click="quantity(line.id,0)">移除</button>
             </div>
           </li>
@@ -272,7 +281,7 @@ function redeemDemo() {
           <div><button type="submit" class="button secondary" :disabled="busy || demoPending">验证游戏账号</button></div>
         </form>
         <div v-if="data.characters.length" class="form-grid">
-          <label for="shop-character">收件角色</label>
+          <label for="shop-character">{{ serviceLine ? '服务角色' : '收件角色' }}</label>
           <select id="shop-character" v-model="guid" :disabled="busy || demoPending">
             <option value="" disabled>请选择游戏角色</option>
             <option v-for="character in data.characters" :key="character.guid" :value="character.guid">{{ character.name }} · {{ character.level }} 级</option>
@@ -287,8 +296,9 @@ function redeemDemo() {
           <NuxtLink v-if="data?.user && cart.length && data.user.game_status!=='created'" class="text-link" to="/account#game-account">前往我的账户</NuxtLink>
         </p>
         <div v-if="!shippingIssue && confirm && target" class="page-stack">
-          <p>确认扣除 <strong>{{ total }} 积分</strong>，并将商品发送到 <strong>{{ target.name }}</strong> 的游戏邮箱？</p>
-          <div class="actions"><button class="button primary" :disabled="busy || demoPending" @click="checkout">{{ uncertain ? '用原请求核对／重试' : '确认扣积分并发货' }}</button><button class="button quiet" :disabled="busy" @click="confirm=false">取消</button></div>
+          <p v-if="serviceLine">确认扣除 <strong>{{ total }} 积分</strong>，为角色 <strong>{{ target.name }}</strong> 激活「{{ serviceLine.name }}」？请先退出该角色，服务将在下次登录时办理，不会发送游戏邮件。</p>
+          <p v-else>确认扣除 <strong>{{ total }} 积分</strong>，并将商品发送到 <strong>{{ target.name }}</strong> 的游戏邮箱？</p>
+          <div class="actions"><button class="button primary" :disabled="busy || demoPending" @click="checkout">{{ uncertain ? '用原请求核对／重试' : serviceLine ? '确认扣积分并激活' : '确认扣积分并发货' }}</button><button class="button quiet" :disabled="busy" @click="confirm=false">取消</button></div>
         </div>
         <div v-else><button class="button primary" type="button" :disabled="busy || demoPending || !!shippingIssue" :aria-describedby="shippingIssue ? 'shop-checkout-block' : undefined" @click="confirm=true">结算</button></div>
       </template>
@@ -296,11 +306,11 @@ function redeemDemo() {
 
     <section v-if="data?.user" class="panel section-card" aria-label="兑换记录">
       <div class="section-header"><h2>最近兑换记录</h2><button class="button quiet" :disabled="busy || status==='pending'" @click="refresh()">刷新记录</button></div>
-      <p v-if="data.orders.some(o=>o.state==='review')" class="muted">待核对不代表未发货。请检查角色邮箱，勿重复下单。</p>
+      <p v-if="data.orders.some(o=>o.state==='review')" class="muted">待核对的订单可能已经生效。查阅角色邮箱或角色选择界面，勿重复下单。</p>
       <PortalEmpty v-if="!data.orders.length && !legacy?.orders.length" title="暂无兑换记录" />
       <ul v-else class="mini-list cart-lines">
-        <li v-for="item in data.orders" :key="'mail-'+item.id"><div><strong>订单 #{{ item.id }} · {{ item.character_name }}</strong><div class="muted">{{ item.total_cost }} 积分 · {{ shortDate(item.created_at) }}</div></div><span>{{ states[item.state] ?? item.state }}</span>
-          <button v-if="item.state==='pending' && data.shippingEnabled" class="button quiet" :disabled="busy" @click="resumePending(item.id)">继续发货</button>
+        <li v-for="item in data.orders" :key="'mail-'+item.id"><div><strong>订单 #{{ item.id }} · {{ item.character_name }}<template v-if="item.game_service"> · {{ storeServices[item.game_service]?.name }}</template></strong><div class="muted">{{ item.total_cost }} 积分 · {{ shortDate(item.created_at) }}</div></div><span>{{ orderLabel(item.state,!!item.game_service) }}</span>
+          <button v-if="item.state==='pending' && data.shippingEnabled" class="button quiet" :disabled="busy" @click="resumePending(item.id)">{{ item.game_service ? '继续处理' : '继续发货' }}</button>
         </li>
         <li v-for="item in legacy?.orders" :key="'demo-'+item.id"><strong>{{ item.product_name }}（旧版兑换）</strong><span>{{ item.cost }} 积分 · {{ shortDate(item.created_at) }}</span></li>
       </ul>
