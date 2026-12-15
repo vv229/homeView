@@ -14,6 +14,7 @@ onMounted(() => {
 })
 const profile = ref('')
 const credentials = reactive({ current:'',password:'' })
+const gameCredentials = reactive({current:'',gamePassword:''})
 const removal = ref<number | null>(null)
 watch(() => account.value?.user?.display_name, value => { profile.value = value ?? '' }, {immediate:true})
 watch(mode, () => { message.value=''; form.password=''; signupSent.value=false })
@@ -41,6 +42,14 @@ function verify() {
     await refresh()
     feedback.value=result.gameStatus==='created' ? '邮箱已确认，社区账号和同名游戏账号均已创建。'
       : result.gameStatus==='needs_review' ? '邮箱已确认。游戏账号未能确认创建，请联系管理员核对，不会覆盖同名账号。' : '邮箱已确认，社区账号已启用。'
+  })
+}
+function provisionGame() {
+  return submit<{ok:boolean;gameStatus:string}>('provision-game',gameCredentials,async result => {
+    gameCredentials.current='';gameCredentials.gamePassword=''
+    await refresh()
+    if (result.gameStatus==='created') feedback.value='已通过 AzerothCore 创建游戏账号，可使用用户名和刚才设置的游戏密码登录。'
+    else message.value='AzerothCore 未确认建号。请检查 SOAP 连接、服务账号权限或游戏账号是否已存在；网站不会接管或覆盖已有账号。'
   })
 }
 function profileSave() { return submit('profile',{displayName:profile.value},async () => { await refresh(); feedback.value='个人资料已保存。' }) }
@@ -88,6 +97,18 @@ function unlink() {
           <p class="muted">游戏账号：{{ account.user.game_status==='created' ? '已通过官方接口创建' : account.user.game_status==='needs_review' || account.user.game_status==='processing' ? '待管理员核对' : '未通过本网站创建' }}</p>
         </div>
         <div class="actions"><NuxtLink class="text-link" to="/shop">{{ account.balance }} 社区积分 <Icon name="lucide:arrow-right" /></NuxtLink><button class="button quiet" :disabled="pending" @click="logout">退出登录</button></div>
+      </section>
+      <section v-if="account.user.email && account.user.game_status!=='created'" class="panel section-card">
+        <div class="section-header"><h2>补建同名游戏账号</h2></div>
+        <p v-if="!account.gameProvisioningConfigured" class="muted">社区邮箱已验证。请管理员先配置本机 AzerothCore SOAP；无需再次注册。</p>
+        <p v-else-if="account.user.game_status==='processing'" class="muted">建号请求正在处理或结果未确认，请刷新后查看，勿重复提交。</p>
+        <form v-else class="form-grid" @submit.prevent="provisionGame">
+          <p class="muted">只通过官方接口建号，不修改同名账号。若此前建号状态不明，建议先让管理员核对。</p>
+          <label>当前社区密码<input v-model="gameCredentials.current" type="password" autocomplete="current-password" required maxlength="128"></label>
+          <label>单独的游戏密码（选填）<input v-model="gameCredentials.gamePassword" type="password" autocomplete="new-password" minlength="10" maxlength="16" placeholder="留空则使用当前社区密码"></label>
+          <p class="muted text-sm">游戏密码允许 10–16 位字母、数字或 !@#%_+.-；设置后不会修改社区密码。</p>
+          <div><button class="button secondary" type="submit" :disabled="pending">创建游戏账号</button></div>
+        </form>
       </section>
       <div class="split">
         <form class="panel section-card form-grid" @submit.prevent="profileSave"><h2>个人资料</h2><label>昵称<input v-model="profile" required minlength="2" maxlength="40"></label><div><button class="button secondary" :disabled="pending">保存昵称</button></div></form>

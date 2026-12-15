@@ -52,7 +52,7 @@ export async function confirmRegistration(event:H3Event, token:string, password:
     FROM email_verifications v JOIN users u ON u.id=v.user_id
     WHERE v.token_hash=? AND v.expires_at>UTC_TIMESTAMP() AND u.email_verified_at IS NULL`,[key])
   if (!candidate || !await passwordMatches(password,candidate.password_hash)) registrationError(400,'验证链接无效或密码不正确。过期可重新提交注册以获取新邮件。')
-  const game = gameProvisionEnabled()
+  const game = gameProvisionConfigured()
   const user = await transaction(async db => {
     // Lock users before verification rows, matching the signup/resend lock order.
     const [u] = await rows<Pending>('SELECT id,username,password_hash,email_verified_at FROM users WHERE id=? FOR UPDATE',[candidate.user_id],db)

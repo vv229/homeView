@@ -6,7 +6,7 @@ export type Reply = { id:number; author:string; body:string; created_at:string }
 export type Viewer = { id:number; username:string; display_name:string; email:string|null; game_status:string }
 export type Product = { id:number; name:string; description:string; cost:number; stock:number }
 export type Order = { id:number; product_name:string; cost:number; created_at:string }
-export type Account = { user:Viewer | null; balance:number; records:{id:number;delta:number;reason:string;created_at:string}[]; characters:{id:number;realm:string;character_name:string}[] }
+export type Account = { user:Viewer | null; gameProvisioningConfigured:boolean; balance:number; records:{id:number;delta:number;reason:string;created_at:string}[]; characters:{id:number;realm:string;character_name:string}[] }
 export type Hero = {guid:number; name:string; race:string; className:string; level:number; online:boolean}
 export type Game = {
   status: { state:'online'|'offline'|'connected'|'unavailable'|'unconfigured'; online:number|null; phase:string|null; uptime:string|null }

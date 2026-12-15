@@ -92,13 +92,13 @@ async function read(event: H3Event, action: string) {
   }
   if (action === 'account') {
     const user = await sessionUser(event)
-    if (!user) return { user: null, balance: 0, records: [], characters: [] }
+    if (!user) return { user: null, balance: 0, records: [], characters: [], gameProvisioningConfigured:false }
     const [[account], records, characters] = await Promise.all([
       rows<{ balance: number }>('SELECT balance FROM points_accounts WHERE user_id=?',[user.id]),
       rows('SELECT id,delta,reason,created_at FROM points_records WHERE user_id=? ORDER BY id DESC LIMIT 30',[user.id]),
       rows('SELECT id,realm,character_name FROM user_characters WHERE user_id=? ORDER BY id',[user.id]),
     ])
-    return { user, balance: account?.balance ?? 0, records, characters }
+    return { user, balance: account?.balance ?? 0, records, characters, gameProvisioningConfigured:gameProvisionConfigured() }
   }
   fail(404, '找不到此接口。')
 }
@@ -122,8 +122,13 @@ async function write(event: H3Event, action: string) {
     return { ok:true }
   }
   if (action === 'logout') { await endSession(event); return { ok:true } }
-  if (!['profile','password','post','reply','redeem','unlink'].includes(action)) fail(404,'找不到此接口。')
+  if (!['profile','password','post','reply','redeem','unlink','provision-game'].includes(action)) fail(404,'找不到此接口。')
   const user = await requireUser(event)
+  if (action === 'provision-game') {
+    const password=field(b.current,1,128,'当前社区密码',false)
+    const gamePassword=b.gamePassword ? field(b.gamePassword,10,16,'游戏密码',false) : password
+    return provisionActivatedUser(event,user.id,password,gamePassword)
+  }
   if (action === 'profile') {
     const name = field(b.displayName,2,40,'昵称')
     await change('UPDATE users SET display_name=? WHERE id=?',[name,user.id])
