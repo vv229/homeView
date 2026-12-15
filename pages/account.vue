@@ -16,6 +16,17 @@ const profile = ref('')
 const credentials = reactive({ current:'',password:'' })
 const gameCredentials = reactive({current:'',gamePassword:''})
 const autoRetryPending = ref(false)
+const gameBlock=computed(() => {
+  const user=account.value?.user
+  if (!user) return '请先登录社区账号。'
+  if (user.game_status==='created') return '同名游戏账号已经创建。为避免覆盖已有账号，不能重新创建；登录游戏时请用用户名。'
+  if (autoRetryPending.value) return '正在等待自动重试，最多两次。请勿重复提交。'
+  if (user.game_status==='processing') return '建号请求正在处理或结果未确认，请刷新后查看。'
+  if (!user.email) return '当前社区账号尚无已验证邮箱，请使用已验证邮箱的社区账号。'
+  if (!/^[a-z0-9_]{3,16}$/.test(user.username)) return '当前用户名不符合游戏账号规则：3–16 位小写字母、数字或下划线。'
+  if (!account.value?.gameProvisioningConfigured) return '建号功能尚未启用。请先配置本机 AzerothCore SOAP 并重启网站，无需重新注册。'
+  return ''
+})
 type ProvisionResult = {ok:boolean;gameStatus:string;autoRetryPending?:boolean}
 async function refreshRetryState(signal?:AbortSignal) {
   const id=account.value?.user?.id
@@ -79,6 +90,7 @@ function verify() {
   })
 }
 function provisionGame() {
+  if(gameBlock.value || pending.value) return
   return submit<ProvisionResult>('provision-game',gameCredentials,async result => {
     gameCredentials.current='';gameCredentials.gamePassword=''
     await refresh()
@@ -134,17 +146,17 @@ function unlink() {
         </div>
         <div class="actions"><NuxtLink class="text-link" to="/shop">{{ account.balance }} 社区积分 <Icon name="lucide:arrow-right" /></NuxtLink><button class="button quiet" :disabled="pending" @click="logout">退出登录</button></div>
       </section>
-      <section v-if="account.user.email && account.user.game_status!=='created'" class="panel section-card">
-        <div class="section-header"><h2>补建同名游戏账号</h2></div>
-        <p v-if="!account.gameProvisioningConfigured" class="muted">社区邮箱已验证。请管理员先配置本机 AzerothCore SOAP；无需再次注册。</p>
-        <p v-else-if="autoRetryPending" class="muted">网站每隔 15 秒重试一次，最多两次。请勿重复提交；超时或服务重启后需重新输入密码。</p>
-        <p v-else-if="account.user.game_status==='processing'" class="muted">建号请求正在处理或结果未确认，请刷新后查看，勿重复提交。</p>
-        <form v-else class="form-grid" @submit.prevent="provisionGame">
-          <p class="muted">只通过官方接口建号，不修改同名账号。若此前建号状态不明，建议先让管理员核对。</p>
-          <label>当前社区密码<input v-model="gameCredentials.current" type="password" autocomplete="current-password" required maxlength="128"></label>
-          <label>单独的游戏密码（选填）<input v-model="gameCredentials.gamePassword" type="password" autocomplete="new-password" minlength="10" maxlength="16" placeholder="留空则使用当前社区密码"></label>
-          <p class="muted text-sm">游戏密码允许 10–16 位字母、数字或 !@#%_+.-；设置后不会修改社区密码。</p>
-          <div><button class="button secondary" type="submit" :disabled="pending">创建游戏账号</button></div>
+      <section id="game-account" class="panel section-card" aria-labelledby="game-account-heading">
+        <div class="section-header"><h2 id="game-account-heading">游戏账号</h2></div>
+        <form class="form-grid" @submit.prevent="provisionGame">
+          <p v-if="gameBlock" id="game-account-block" class="muted">{{ gameBlock }}</p>
+          <template v-else>
+            <p class="muted">只通过官方接口补建同名游戏账号，不会删除或覆盖已有账号。若结果待核对，请先让管理员检查游戏库。</p>
+            <label>当前社区密码<input v-model="gameCredentials.current" type="password" autocomplete="current-password" required maxlength="128"></label>
+            <label>单独的游戏密码（选填）<input v-model="gameCredentials.gamePassword" type="password" autocomplete="new-password" minlength="10" maxlength="16" placeholder="留空则使用当前社区密码"></label>
+            <p class="muted text-sm">游戏密码允许 10–16 位字母、数字或 !@#%_+.-；设置后不会修改社区密码。</p>
+          </template>
+          <div><button class="button secondary" type="submit" :disabled="pending || !!gameBlock" :aria-describedby="gameBlock ? 'game-account-block' : undefined">{{ account.user.game_status==='created' ? '游戏账号已创建' : '补建游戏账号' }}</button></div>
         </form>
       </section>
       <div class="split">

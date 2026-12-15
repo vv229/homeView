@@ -16,7 +16,13 @@ const confirm=ref(false), uncertain=ref(false)
 const cart=computed(()=>data.value?.cart ?? [])
 const total=computed(()=>cart.value.reduce((sum,line)=>sum+line.cost*line.quantity,0))
 const shippingIssue=computed(()=>{
-  if (!data.value?.shippingEnabled) return '游戏邮件发货暂未启用。'
+  if (!data.value) return '暂未加载商店数据。'
+  if (!data.value.user) return '请先登录再结算。'
+  if (!cart.value.length) return data.value.products.some(p=>p.game_item_id && p.stock>0)
+    ? '购物车为空，请先加入可发游戏邮件的商品。'
+    : '没有在售的游戏邮件商品。请让 SysAdmin 上架商品并填写游戏物品 ID 和库存。演示商品不走此结算。'
+  if (!data.value.shippingEnabled) return '游戏邮件发货未启用。请先配置 SOAP，再启用 AC_SHOP_DELIVERY_ENABLED。'
+  if (data.value.user.game_status!=='created') return '请先在「我的账户」补建游戏账号。'
   if (data.value.gameLinkRequired) return '请先验证你的游戏账号。'
   if (data.value.characterError) return data.value.characterError
   if (!data.value.characters.length) return '尚无可收件的游戏角色，请先在游戏内创建一个角色。'
@@ -106,7 +112,7 @@ function redeemDemo() {
     <section class="panel section-card account-summary">
       <div><span class="muted">可用社区积分</span> <strong class="points">{{ data?.balance ?? '—' }}</strong></div>
       <NuxtLink v-if="!data?.user" class="button secondary" to="/account?returnTo=/shop">登录查看余额</NuxtLink>
-      <NuxtLink v-else class="text-link" to="/account">查看积分流水 <Icon name="lucide:arrow-right" /></NuxtLink>
+      <div v-else class="actions"><a class="button secondary" href="#shop-cart">查看购物车</a><NuxtLink class="text-link" to="/account">查看积分流水 <Icon name="lucide:arrow-right" /></NuxtLink></div>
     </section>
     <p v-if="error && !data" class="notice" role="alert">{{ friendlyError(error) }}</p>
     <p v-else-if="status==='pending' && !data" class="muted" role="status">正在加载商店…</p>
@@ -137,10 +143,9 @@ function redeemDemo() {
     </section>
     <section v-else-if="data" class="panel"><PortalEmpty title="暂时没有上架商品" /></section>
 
-    <section v-if="data?.user" class="panel section-card page-stack" aria-label="购物车">
+    <section id="shop-cart" class="panel section-card page-stack scroll-mt-24" aria-label="购物车">
       <div class="section-header"><h2>购物车</h2><strong>{{ total }} 积分</strong></div>
-      <PortalEmpty v-if="!cart.length" title="购物车为空" />
-      <template v-else>
+      <template v-if="data?.user && cart.length">
         <ul class="mini-list cart-lines">
           <li v-for="line in cart" :key="line.id">
             <div><strong>{{ line.name }}</strong><div class="muted">{{ line.cost }} 积分/份 · {{ line.active ? '库存 '+line.stock : '已下架' }}</div></div>
@@ -165,12 +170,19 @@ function redeemDemo() {
             <option v-for="character in data.characters" :key="character.guid" :value="character.guid">{{ character.name }} · {{ character.level }} 级</option>
           </select>
         </div>
-        <p v-if="shippingIssue" class="muted">{{ shippingIssue }}</p>
-        <div v-else-if="confirm && target" class="page-stack">
+      </template>
+      <div v-if="data && !data.user" class="actions">
+        <NuxtLink class="button secondary" to="/account?returnTo=/shop">登录后结算</NuxtLink>
+      </div>
+      <template v-else>
+        <p v-if="shippingIssue" id="shop-checkout-block" class="muted">{{ shippingIssue }}
+          <NuxtLink v-if="data?.user && cart.length && data.user.game_status!=='created'" class="text-link" to="/account#game-account">前往我的账户</NuxtLink>
+        </p>
+        <div v-if="!shippingIssue && confirm && target" class="page-stack">
           <p>确认扣除 <strong>{{ total }} 积分</strong>，并将商品发送到 <strong>{{ target.name }}</strong> 的游戏邮箱？</p>
           <div class="actions"><button class="button primary" :disabled="busy || demoPending" @click="checkout">{{ uncertain ? '用原请求核对／重试' : '确认扣积分并发货' }}</button><button class="button quiet" :disabled="busy" @click="confirm=false">取消</button></div>
         </div>
-        <div v-else><button class="button primary" :disabled="busy || demoPending" @click="confirm=true">结算</button></div>
+        <div v-else><button class="button primary" type="button" :disabled="busy || demoPending || !!shippingIssue" :aria-describedby="shippingIssue ? 'shop-checkout-block' : undefined" @click="confirm=true">结算</button></div>
       </template>
     </section>
 
