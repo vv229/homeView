@@ -36,6 +36,11 @@ try {
   const productHave=new Set(productColumns.map(row=>row.COLUMN_NAME))
   if(!productHave.has('game_item_id')) await db.query("ALTER TABLE shop_products ADD game_item_id INT UNSIGNED NULL")
   if(!productHave.has('game_item_count')) await db.query("ALTER TABLE shop_products ADD game_item_count SMALLINT UNSIGNED NOT NULL DEFAULT 1")
+  if(!productHave.has('category')) await db.query("ALTER TABLE shop_products ADD category VARCHAR(20) NOT NULL DEFAULT 'other'")
+  if(!productHave.has('catalog_tag')) await db.query("ALTER TABLE shop_products ADD catalog_tag VARCHAR(40) NOT NULL DEFAULT ''")
+  if(!productHave.has('catalog_image')) await db.query("ALTER TABLE shop_products ADD catalog_image VARCHAR(240) NOT NULL DEFAULT ''")
+  if(!productHave.has('compare_cost')) await db.query("ALTER TABLE shop_products ADD compare_cost INT UNSIGNED NULL")
+  if(!productHave.has('listed_at')) await db.query("ALTER TABLE shop_products ADD listed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP")
   if (process.argv.includes('--demo')) {
     const username = process.env.DEMO_USERNAME
     const password = process.env.DEMO_PASSWORD

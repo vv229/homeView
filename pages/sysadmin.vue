@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { friendlyError } from '~/shared/community'
+import { catalogCategories, catalogCategory, type CatalogCategory } from '~/shared/store-catalog'
 type User={id:number;username:string;display_name:string;verified:number;game_status:string;game_account_id:number|null;balance:number}
 type Post={id:number;title:string;author:string;hidden:number}
-type Goods={id:number;sku:string;name:string;description:string;cost:number;stock:number;active:number;game_item_id:number|null;game_item_count:number}
+type Goods={id:number;sku:string;name:string;description:string;cost:number;stock:number;active:number;game_item_id:number|null;game_item_count:number;category:CatalogCategory;catalog_tag:string;catalog_image:string;compare_cost:number|null}
 type Order={id:number;user_id:number;character_name:string;total_cost:number;state:string;created_at:string}
 useSeoMeta({title:'SysAdmin',robots:'noindex, nofollow'})
 const search=ref('')
@@ -14,9 +15,9 @@ const newRequestKey=()=>crypto.randomUUID()
 const selected=ref<User|null>(null)
 const points=reactive({delta:0,reason:'',requestKey:''})
 const moderation=ref<Post|null>(null), moderationReason=ref('')
-const blank=()=>({id:null as number|null,sku:'',name:'',description:'',cost:1,stock:0,active:false,game_item_id:0,game_item_count:1})
+const blank=()=>({id:null as number|null,sku:'',name:'',description:'',cost:1,stock:0,active:false,game_item_id:0,game_item_count:1,category:'other' as CatalogCategory,catalog_tag:'',catalog_image:'',compare_cost:null as number|null})
 const product=reactive(blank())
-function edit(item:Goods) { Object.assign(product,{...item,active:Boolean(item.active),game_item_id:item.game_item_id ?? 0}) }
+function edit(item:Goods) { Object.assign(product,blank(),{...item,category:catalogCategory(item.category).key,active:Boolean(item.active),game_item_id:item.game_item_id ?? 0}) }
 async function submit(action:string,body:Record<string,unknown>,reset?:()=>void) {
  if(pending.value) return
  pending.value=true;notice.value='';feedback.value=''
@@ -64,9 +65,11 @@ const states:Record<string,string>={not_created:'未建号',processing:'处理�
      <label>说明<input v-model="product.description" maxlength="240" required></label>
      <div class="split"><label>积分价格<input v-model.number="product.cost" type="number" min="1" max="100000000" required></label><label>库存<input v-model.number="product.stock" type="number" min="0" max="100000000" required></label></div>
      <div class="split"><label>游戏物品 ID<input v-model.number="product.game_item_id" type="number" min="1" max="4294967295" required></label><label>每份发货数量<input v-model.number="product.game_item_count" type="number" min="1" max="1000" required></label></div>
+     <div class="split"><label>商品分类<select v-model="product.category"><option v-for="entry in catalogCategories" :key="entry.key" :value="entry.key">{{ entry.label }}</option></select></label><label>商品标签（选填）<input v-model="product.catalog_tag" maxlength="40" placeholder="例如：物理系"></label></div>
+     <div class="split"><label>原积分价（选填）<input v-model.number="product.compare_cost" type="number" :min="product.cost+1" max="100000000" placeholder="留空不显示划线价"></label><label>商品图路径（选填）<input v-model="product.catalog_image" maxlength="240" placeholder="/shop-art/example.webp"></label></div>
      <div class="actions"><label class="check"><input v-model="product.active" type="checkbox"> 上架</label><button class="button primary" :disabled="pending">保存商品</button><button type="button" class="button quiet" @click="Object.assign(product,blank())">清空</button></div>
     </form>
-    <ul class="mini-list"><li v-for="item in data.products" :key="item.id"><div><strong>{{ item.name }} · {{ item.sku }}</strong><br><span class="muted">{{ item.active ? '已上架' : '已下架' }} · {{ item.cost }} 积分 · 库存 {{ item.stock }} · {{ item.game_item_id ? '物品 #'+item.game_item_id : '未关联游戏物品' }}</span></div><div class="actions"><button class="button quiet" @click="edit(item)">编辑</button><button class="button quiet" :disabled="pending || (!item.active && !item.game_item_id)" @click="submit('product-active',{id:item.id,active:!item.active})">{{ item.active ? '下架' : '上架' }}</button></div></li></ul>
+    <ul class="mini-list"><li v-for="item in data.products" :key="item.id"><div><strong>{{ item.name }} · {{ item.sku }}</strong><br><span class="muted">{{ item.active ? '已上架' : '已下架' }} · {{ catalogCategory(item.category).label }} · {{ item.cost }} 积分 · 库存 {{ item.stock }} · {{ item.game_item_id ? '物品 #'+item.game_item_id : '未关联游戏物品' }}</span></div><div class="actions"><button class="button quiet" @click="edit(item)">编辑</button><button class="button quiet" :disabled="pending || (!item.active && !item.game_item_id)" @click="submit('product-active',{id:item.id,active:!item.active})">{{ item.active ? '下架' : '上架' }}</button></div></li></ul>
    </section>
    <section v-else class="panel section-card page-stack">
     <h2>发货订单</h2>

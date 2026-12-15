@@ -1,4 +1,5 @@
 import { change, rows, transaction, type Db } from '../../utils/community-db'
+import { isCatalogCategory, validShopImage } from '../../../shared/store-catalog'
 import { requireUser } from '../../utils/community-auth'
 
 function error(statusCode:number,message:string):never { throw createError({statusCode,data:{message}}) }
@@ -34,7 +35,7 @@ export default defineEventHandler(async event=>{
         rows(`SELECT p.id,p.title,COALESCE(u.display_name,'社区运营') AS author,
           h.post_id IS NOT NULL AS hidden FROM forum_posts p LEFT JOIN forum_hidden_posts h ON h.post_id=p.id
           LEFT JOIN users u ON u.id=p.user_id ORDER BY p.id DESC LIMIT 100`),
-        rows('SELECT id,sku,name,description,cost,stock,active,game_item_id,game_item_count FROM shop_products ORDER BY id DESC LIMIT 100'),
+        rows('SELECT id,sku,name,description,cost,stock,active,game_item_id,game_item_count,category,catalog_tag,catalog_image,compare_cost,listed_at FROM shop_products ORDER BY id DESC LIMIT 500'),
         rows('SELECT id,user_id,character_name,total_cost,state,created_at FROM shop_checkout_orders ORDER BY id DESC LIMIT 100'),
       ])
       return {users,posts,products,orders}
@@ -83,28 +84,34 @@ export default defineEventHandler(async event=>{
       if(!/^[a-zA-Z0-9_-]+$/.test(sku)) error(400,'SKU 仅允许字母、数字、下划线或连字符。')
       const cost=integer(b.cost,1,100000000),stock=integer(b.stock,0,100000000)
       const active=Number(flag(b.active)),item=integer(b.game_item_id,1,4294967295),count=integer(b.game_item_count,1,1000)
-      const values=[sku,name,desc,cost,stock,active,item,count]
+      const category=b.category ?? 'other'
+      if(!isCatalogCategory(category)) error(400,'请选择有效商品分类。')
+      const tag=b.catalog_tag===undefined || b.catalog_tag==='' ? '' : text(b.catalog_tag,40)
+      const picture=b.catalog_image===undefined || b.catalog_image==='' ? '' : text(b.catalog_image,240)
+      if(picture && !validShopImage(picture)) error(400,'图片路径需为 /shop-art/ 下的 PNG、JPG、WebP 或 AVIF 文件。')
+      const compare=b.compare_cost===undefined || b.compare_cost===null || b.compare_cost==='' ? 0 : integer(b.compare_cost,cost+1,100000000)
+      const values=[sku,name,desc,cost,stock,item,count,category,tag,picture,compare]
       const id=b.id===null || b.id===undefined ? null : integer(b.id,1,4294967295)
       let target:number
       try {
         if(id!==null) {
           if(!(await rows('SELECT id FROM shop_products WHERE id=? FOR UPDATE',[id],db)).length) error(404,'商品不存在。')
-          await change('UPDATE shop_products SET sku=?,name=?,description=?,cost=?,stock=?,active=?,game_item_id=?,game_item_count=? WHERE id=?',[...values,id],db)
+          await change('UPDATE shop_products SET sku=?,name=?,description=?,cost=?,stock=?,game_item_id=?,game_item_count=?,category=?,catalog_tag=?,catalog_image=?,compare_cost=NULLIF(?,0),listed_at=IF(?=TRUE AND active=FALSE,UTC_TIMESTAMP(),listed_at),active=? WHERE id=?',[...values,active,active,id],db)
           target=id
         } else {
-          target=(await change('INSERT INTO shop_products (sku,name,description,cost,stock,active,game_item_id,game_item_count) VALUES (?,?,?,?,?,?,?,?)',values,db)).insertId
+          target=(await change('INSERT INTO shop_products (sku,name,description,cost,stock,game_item_id,game_item_count,category,catalog_tag,catalog_image,compare_cost,active) VALUES (?,?,?,?,?,?,?,?,?,?,NULLIF(?,0),?)',[...values,active],db)).insertId
         }
       } catch(e) {
         if((e as {code?:string}).code==='ER_DUP_ENTRY') error(409,'SKU 已存在。')
         throw e
       }
-      await audit(db,admin.id,id===null?'product_create':'product_update',target,{sku,cost,stock,active,item,count})
+      await audit(db,admin.id,id===null?'product_create':'product_update',target,{sku,cost,stock,active,item,count,category,tag,picture,compare})
     } else if(action==='product-active') {
       const id=integer(b.id,1,4294967295),active=Number(flag(b.active))
       const [p]=await rows<{game_item_id:number|null}>('SELECT game_item_id FROM shop_products WHERE id=? FOR UPDATE',[id],db)
       if(!p) error(404,'商品不存在。')
       if(active && !p.game_item_id) error(409,'该商品未配置游戏物品。')
-      await change('UPDATE shop_products SET active=? WHERE id=?',[active,id],db)
+      await change('UPDATE shop_products SET listed_at=IF(?=TRUE AND active=FALSE,UTC_TIMESTAMP(),listed_at), active=? WHERE id=?',[active,active,id],db)
       await audit(db,admin.id,active?'product_enable':'product_disable',id,{})
     } else error(404,'后台请求不存在。')
     return {ok:true}

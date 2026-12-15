@@ -16,7 +16,7 @@ const cartSql=`SELECT p.id,p.name,p.cost,p.stock,p.active,c.quantity,p.game_item
   FROM shop_cart c JOIN shop_products p ON p.id=c.product_id WHERE c.user_id=? ORDER BY p.id`
 const shippingEnabled=()=>process.env.AC_SHOP_DELIVERY_ENABLED==='true'&&gameProvisionConfigured()
 async function read(event:H3Event) {
-  const products=await rows('SELECT id,name,description,cost,stock,game_item_id,game_item_count FROM shop_products WHERE active=TRUE ORDER BY id LIMIT 100')
+  const products=await rows('SELECT id,name,description,cost,stock,game_item_id,game_item_count,category,catalog_tag,catalog_image,compare_cost,listed_at FROM shop_products WHERE active=TRUE ORDER BY listed_at DESC,id DESC LIMIT 500')
   const user=await sessionUser(event)
   const common={products,shippingEnabled:shippingEnabled()}
   if(!user) return {...common,user:null,balance:null,cart:[],characters:[],orders:[],gameLinkRequired:false,characterError:null}

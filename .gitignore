@@ -25,3 +25,6 @@ logs
 
 # Locally supplied game data; never publish client DBC files
 /data/dbc/
+
+# Local deployment artwork, not project assets
+/public/shop-art/
