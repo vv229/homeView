@@ -119,7 +119,7 @@ async function write(event: H3Event, action: string) {
     const [user] = await rows<{id:number; password_hash:string; email:string|null; email_verified_at:Date|null}>('SELECT id,password_hash,email,email_verified_at FROM users WHERE ' + column + '=?',[identifier])
     if (!await passwordMatches(password,user?.password_hash) || !user) fail(401,'邮箱、用户名或密码不正确。')
     if (user.email && !user.email_verified_at) fail(403,'请先点击验证邮件中的链接完成注册。')
-    await startSession(event,user.id)
+    await startSession(event,user.id,user.password_hash)
     return { ok:true }
   }
   if (action === 'logout') { await endSession(event); return { ok:true } }
@@ -136,16 +136,7 @@ async function write(event: H3Event, action: string) {
   } else if (action === 'password') {
     const current = field(b.current,1,128,'当前密码',false)
     const next = field(b.password,10,128,'新密码',false)
-    await authLimit(event, 'password:' + user.id, 12)
-    const [item] = await rows<{ password_hash:string }>('SELECT password_hash FROM users WHERE id=?',[user.id])
-    if (!await passwordMatches(current,item?.password_hash)) fail(401,'当前密码不正确。')
-    const hash = await passwordHash(next)
-    await transaction(async db => {
-      const result = await change('UPDATE users SET password_hash=? WHERE id=? AND password_hash=?',[hash,user.id,item.password_hash],db)
-      if (!result.affectedRows) fail(409,'密码已更改，请重新登录。')
-      await change('DELETE FROM sessions WHERE user_id=?',[user.id],db)
-    })
-    await endSession(event)
+    return updateCommunityPassword(event,user.id,current,next)
   } else if (action === 'post') {
     const category = field(b.category,1,40,'论坛分类')
     const title = field(b.title,4,120,'标题')

@@ -1,7 +1,7 @@
 import {createError,type H3Event} from 'h3'
 import {authLimit,passwordMatches} from './community-auth'
 import {change,rows} from './community-db'
-import { buildCreateAccountBody, callProvisionSoap, validGamePassword, type ProvisionOutcome } from './provision-soap'
+import { buildCreateAccountBody, buildSetAccountPasswordBody, callProvisionSoap, validGamePassword, type ProvisionOutcome } from './provision-soap'
 import { bindNewGameIdentity } from './store-game-data'
 
 // Use only the official worldserver SOAP command. No auth SQL writes.
@@ -108,11 +108,27 @@ export async function provisionActivatedUser(event:H3Event,id:number,communityPa
   return completeInitialGameProvision({id,username:user.username,password_hash:user.password_hash},gamePassword)
 }
 
-async function requestCreateGameAccount(user:string,password:string):Promise<ProvisionOutcome> {
-  const body=buildCreateAccountBody(user,password)
+async function requestAccountCommand(body:string|null):Promise<ProvisionOutcome> {
   if (!gameProvisionEnabled() || !body) return 'unconfirmed'
   try {
     const {endpoint,user:admin,pass}=soapConfig()
     return await callProvisionSoap(endpoint,'Basic '+Buffer.from(admin+':'+pass).toString('base64'),body)
   } catch { return 'unconfirmed' }
+}
+
+function requestCreateGameAccount(user:string,password:string):Promise<ProvisionOutcome> {
+  return requestAccountCommand(buildCreateAccountBody(user,password))
+}
+
+export async function changeGamePasswordThroughSoap(username:string,password:string) {
+  if (username.toUpperCase()===process.env.AC_SOAP_USER?.trim().toUpperCase()) {
+    throw createError({statusCode:409,data:{message:'不能通过网站修改 SOAP 服务账号的密码。'}})
+  }
+  const result=await requestAccountCommand(buildSetAccountPasswordBody(username,password))
+  if (result==='refused_before_delivery') {
+    throw createError({statusCode:503,data:{message:'无法连接游戏服务器，本次没有修改网站或游戏密码。'}})
+  }
+  if (result!=='created') {
+    throw createError({statusCode:503,data:{message:'游戏服务器未确认改密，网站密码未改。请先核查 SOAP 或游戏登录状态，再用原网站密码提交同一个新密码。'}})
+  }
 }

@@ -75,6 +75,6 @@ export async function confirmRegistration(event:H3Event, token:string, password:
   const provision = game
     ? await completeInitialGameProvision(user,provisionPassword)
     : {ok:true,gameStatus:'not_created',autoRetryPending:false}
-  await startSession(event,user.id)
+  await startSession(event,user.id,user.password_hash)
   return provision
 }

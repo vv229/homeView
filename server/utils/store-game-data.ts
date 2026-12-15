@@ -64,6 +64,25 @@ export async function bindStoreLegacyIdentity(userId:number) {
   }
   await recordIdentity(userId,user.username,account)
 }
+export async function confirmGamePasswordTarget(user:Pick<LinkedUser,'username'|'game_account_id'|'game_account_joined'>) {
+  // No name-only or timestamp-nearby onboarding during a privileged reset.
+  const id=user.game_account_id, joined=Number(user.game_account_joined)
+  if (!id || !Number.isSafeInteger(joined) || joined<=0) {
+    throw createError({statusCode:409,data:{message:'游戏账号尚未完成身份绑定，请联系管理员核对；本次未修改密码。'}})
+  }
+  let matched: RowDataPacket[]
+  try {
+    matched=await selectGame<RowDataPacket>(`SELECT a.id FROM acore_auth.account a
+      WHERE a.id=? AND a.username=? AND UNIX_TIMESTAMP(a.joindate)=?
+      AND NOT EXISTS (SELECT 1 FROM acore_auth.account_access g WHERE g.id=a.id AND g.gmlevel>0)`,
+      [id,user.username.toUpperCase(),joined])
+  } catch {
+    throw createError({statusCode:503,data:{message:'无法通过只读库核对游戏账号，请检查配置和 account_access 的 SELECT 权限；本次未修改密码。'}})
+  }
+  if (!matched.length) {
+    throw createError({statusCode:409,data:{message:'游戏账号与原绑定不符，或属于管理员账号；本次未修改密码。'}})
+  }
+}
 type StoreCharacter = RowDataPacket & {guid:number;name:string;level:number}
 export async function getStoreCharacters(user:LinkedUser | undefined, guid?:number) {
   if(!user?.game_account_id || !user.game_account_joined || user.game_status!=='created') return []

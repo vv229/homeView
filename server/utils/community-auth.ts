@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { change, rows, transaction } from './community-db'
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 
 const cookie = 'ac_session'
@@ -32,18 +33,29 @@ export async function requireUser(event: H3Event) {
   if (!user) throw createError({ statusCode: 401, statusMessage: 'Unauthorized', data: { message: '请先登录社区账号。' } })
   return user
 }
-export async function startSession(event: H3Event, userId: number) {
+export async function startSession(event: H3Event, userId: number, verifiedPasswordHash?:string) {
   const token = randomBytes(32).toString('hex')
   const previous = sessionHash(event)
-  if (previous) await change('DELETE FROM sessions WHERE token_hash=?', [previous])
-  await change('DELETE FROM sessions WHERE expires_at<=UTC_TIMESTAMP() LIMIT 100')
-  await change('INSERT INTO sessions VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 DAY))', [digest(token), userId])
+  await transaction(async db => {
+    if (verifiedPasswordHash!==undefined) {
+      const [latest]=await rows<{password_hash:string}>('SELECT password_hash FROM users WHERE id=? FOR UPDATE',[userId],db)
+      if (latest?.password_hash!==verifiedPasswordHash) {
+        throw createError({statusCode:401,data:{message:'账户密码已变更，请重新登录。'}})
+      }
+    }
+    if (previous) await change('DELETE FROM sessions WHERE token_hash=?', [previous],db)
+    await change('INSERT INTO sessions VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 DAY))', [digest(token), userId],db)
+  })
   setCookie(event, cookie, token, { ...options(), maxAge: ttl })
+  await change('DELETE FROM sessions WHERE expires_at<=UTC_TIMESTAMP() LIMIT 100').catch(()=>{})
+}
+export function clearSessionCookie(event:H3Event) {
+  deleteCookie(event, cookie, options())
 }
 export async function endSession(event: H3Event) {
   const hash = sessionHash(event)
   if (hash) await change('DELETE FROM sessions WHERE token_hash=?', [hash])
-  deleteCookie(event, cookie, options())
+  clearSessionCookie(event)
 }
 export async function authLimit(event: H3Event, scope: string, maximum: number) {
   const key = digest(scope + ':' + (getRequestIP(event) ?? 'unknown'))

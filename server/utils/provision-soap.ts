@@ -9,10 +9,20 @@ export function validGamePassword(value:string) {
 }
 
 const xmlEntities:Record<string,string>={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}
-export function buildCreateAccountBody(user:string,password:string) {
-  if (user.length<3 || user.length>16 || /[^a-z0-9_]/.test(user) || !validGamePassword(password)) return null
-  const command=('account create '+user+' '+password).replace(/[&<>"']/g,char=>xmlEntities[char]!)
+function validGameUsername(user:string) {
+  return user.length>=3 && user.length<=16 && !/[^a-z0-9_]/.test(user)
+}
+function commandBody(value:string) {
+  const command=value.replace(/[&<>"']/g,char=>xmlEntities[char]!)
   return '<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ac="urn:AC"><s:Body><ac:executeCommand><command>'+command+'</command></ac:executeCommand></s:Body></s:Envelope>'
+}
+export function buildCreateAccountBody(user:string,password:string) {
+  if (!validGameUsername(user) || !validGamePassword(password)) return null
+  return commandBody('account create '+user+' '+password)
+}
+export function buildSetAccountPasswordBody(user:string,password:string) {
+  if (!validGameUsername(user) || !validGamePassword(password)) return null
+  return commandBody('account set password '+user+' '+password+' '+password)
 }
 
 /** Use a direct, fresh connection. Only a refused connect syscall guarantees

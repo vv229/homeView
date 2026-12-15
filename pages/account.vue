@@ -15,12 +15,13 @@ onMounted(() => {
 })
 const profile = ref('')
 const credentials = reactive({ current:'',password:'' })
+const syncGamePassword=computed(()=>account.value?.user?.game_status==='created')
 const gameCredentials = reactive({current:'',gamePassword:''})
 const autoRetryPending = ref(false)
 const gameBlock=computed(() => {
   const user=account.value?.user
   if (!user) return '请先登录社区账号。'
-  if (user.game_status==='created') return '同名游戏账号已经创建。网站不提供改名、重设游戏密码或重建功能；登录游戏时请用用户名。'
+  if (user.game_status==='created') return '同名游戏账号已经创建。账号名固定，可在「账户安全」同步修改密码；登录游戏时请用用户名。'
   if (autoRetryPending.value) return '正在等待自动重试，最多两次。请勿重复提交。'
   if (user.game_status==='processing') return '建号请求正在处理或结果未确认，请刷新后查看。'
   if (!user.email) return '当前社区账号尚无已验证邮箱，请使用已验证邮箱的社区账号。'
@@ -102,7 +103,15 @@ function provisionGame() {
   })
 }
 function profileSave() { return submit('profile',{displayName:profile.value},async () => { await refresh(); feedback.value='个人资料已保存。' }) }
-function passwordSave() { return submit('password',credentials,async () => { credentials.current=''; credentials.password=''; await refresh(); feedback.value='密码已更改，所有会话均已退出，请重新登录。' }) }
+async function passwordSave() {
+  try {
+    await submit<{gamePasswordSynced:boolean}>('password',{...credentials},async result => {
+      await refresh()
+      feedback.value=result.gamePasswordSynced ? '网站和游戏密码已同步更新。所有网站会话已退出，请重新登录。'
+        : '网站密码已更新（没有已确认的游戏账号）。所有网站会话已退出，请重新登录。'
+    })
+  } finally { credentials.current=''; credentials.password='' }
+}
 function logout() { return submit('logout',{},async () => { await refresh(); feedback.value='已退出登录。' }) }
 function unlink() {
   const id = removal.value
@@ -166,7 +175,7 @@ function unlink() {
       </section>
       <div class="split">
         <form class="panel section-card form-grid" @submit.prevent="profileSave"><h2>个人资料</h2><label>昵称<input v-model="profile" required minlength="2" maxlength="40"></label><div><button class="button secondary" :disabled="pending">保存昵称</button></div></form>
-        <form class="panel section-card form-grid" @submit.prevent="passwordSave"><h2>账户安全</h2><p class="muted text-sm">这里仅修改社区密码，不会修改游戏密码。</p><label>当前密码<input v-model="credentials.current" required maxlength="128" type="password" autocomplete="current-password"></label><label>新密码<input v-model="credentials.password" required minlength="10" maxlength="128" type="password" autocomplete="new-password"></label><div><button class="button secondary" :disabled="pending">更新密码</button></div></form>
+        <form class="panel section-card form-grid" @submit.prevent="passwordSave"><h2>账户安全</h2><p class="muted text-sm">{{ syncGamePassword ? '已创建并绑定的普通游戏账号会同步使用这个新密码。请使用 10–16 位英文字母、数字或英文符号，不含空格。' : '当前没有已确认的游戏账号，仅更新社区密码。' }}</p><label>当前网站密码<input v-model="credentials.current" required maxlength="128" type="password" autocomplete="current-password"></label><label>新密码<input v-model="credentials.password" required minlength="10" :maxlength="syncGamePassword ? 16 : 128" type="password" autocomplete="new-password"></label><div><button class="button secondary" :disabled="pending">更新密码</button></div></form>
       </div>
       <div class="split">
         <section class="panel section-card"><div class="section-header"><h2>角色管理</h2></div>
