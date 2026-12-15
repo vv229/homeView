@@ -5,18 +5,29 @@
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",
-    "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "postinstall": "nuxt prepare"
+    "postinstall": "nuxt prepare",
+    "db:init": "node --env-file-if-exists=.env scripts/db.mjs",
+    "start": "node --env-file-if-exists=.env .output/server/index.mjs",
+    "typecheck": "nuxt typecheck",
+    "test:smoke": "node --env-file-if-exists=.env test/smoke.mjs"
   },
   "devDependencies": {
     "@tailwindcss/typography": "^0.5.10",
     "autoprefixer": "^10.4.16",
-    "nuxt": "^3.9.0",
-    "nuxt-icon": "^0.6.8",
+    "nuxt": "3.21.11",
     "postcss": "^8.4.32",
     "tailwindcss": "^3.4.0",
+    "typescript": "5.9.3",
     "vue": "^3.4.3",
-    "vue-router": "^4.2.5"
+    "vue-router": "^4.2.5",
+    "vue-tsc": "3.2.5"
+  },
+  "dependencies": {
+    "@lucide/vue": "1.92.0",
+    "mysql2": "3.27.0"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }

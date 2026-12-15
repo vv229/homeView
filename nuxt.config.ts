@@ -1,12 +1,16 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
-  devtools: { enabled: true },
-  css: ["~/assets/css/main.css"],
-  postcss: {
-    plugins: {
-      tailwindcss: {},
-      autoprefixer: {},
-    },
+  compatibilityDate: '2025-07-15',
+  devtools: { enabled: false },
+  css: ['~/assets/css/main.css'],
+  app: {
+    head: { link: [{ rel:'icon', type:'image/svg+xml', href:'/art/mark.svg' }] },
   },
-  modules: ["nuxt-icon"],
-});
+  routeRules: {
+    '/account': { headers: { 'Cache-Control':'private, no-store' } },
+    '/shop': { headers: { 'Cache-Control':'private, no-store' } },
+    '/forum': { headers: { 'Cache-Control':'private, no-store' } },
+    '/forum/**': { headers: { 'Cache-Control':'private, no-store' } },
+  },
+  postcss: { plugins: { tailwindcss: {}, autoprefixer: {} } },
+})

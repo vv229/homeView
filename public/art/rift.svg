@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" fill="none">
+ <defs>
+  <radialGradient id="sky"><stop stop-color="#6653c9" stop-opacity=".5"/><stop offset=".58" stop-color="#262354" stop-opacity=".48"/><stop offset="1" stop-color="#090d1b" stop-opacity="0"/></radialGradient>
+  <radialGradient id="portal"><stop stop-color="#b3f3ff" stop-opacity=".68"/><stop offset=".38" stop-color="#6189f6" stop-opacity=".3"/><stop offset=".82" stop-color="#7760eb" stop-opacity=".22"/><stop offset="1" stop-color="#a58ff8" stop-opacity=".52"/></radialGradient>
+  <linearGradient id="rim" x1="360" y1="30" x2="820" y2="580" gradientUnits="userSpaceOnUse"><stop stop-color="#9deaff"/><stop offset=".51" stop-color="#788afa"/><stop offset="1" stop-color="#ab73f1"/></linearGradient>
+  <linearGradient id="stone" x1="0" y1="185" x2="0" y2="610" gradientUnits="userSpaceOnUse"><stop stop-color="#232a56"/><stop offset="1" stop-color="#090b17"/></linearGradient>
+  <filter id="glow"><feGaussianBlur stdDeviation="8"/></filter>
+ </defs>
+ <ellipse cx="630" cy="300" rx="490" ry="307" fill="url(#sky)"/>
+ <g stroke="#788cdb" stroke-width="1" opacity=".35">
+  <circle cx="645" cy="281" r="247" stroke-dasharray="2 11"/><circle cx="645" cy="281" r="227"/><circle cx="645" cy="281" r="215" stroke-dasharray="72 8 6 8"/><path d="M645 15v65m0 400v86M374 281h71m398 0h75M469 104l40 41m275 274 39 39m0-354-40 40M511 414l-41 42"/>
+  <path d="M546 101h198l100 180-100 179H546L446 281z"/>
+ </g>
+ <path d="M55 526 197 422l83 18 67-177 38-43 21 106 26 30 54 127 11 110H55zm707-69 59-88 48-27 37-105 48-68 46 99v322H759z" fill="url(#stone)" opacity=".75"/>
+ <g opacity=".92">
+  <ellipse cx="645" cy="281" rx="145" ry="198" fill="url(#portal)" stroke="url(#rim)" stroke-width="16" filter="url(#glow)"/>
+  <ellipse cx="645" cy="281" rx="145" ry="198" fill="url(#portal)" stroke="url(#rim)" stroke-width="2"/>
+  <ellipse cx="645" cy="281" rx="132" ry="188" stroke="url(#rim)" opacity=".53"/>
+  <path d="M645 124 724 281 645 440 566 281z M645 191l45 90-45 90-45-90z" stroke="#bdd4ff" opacity=".65"/>
+  <path d="M645 237 668 281 645 325 622 281z" fill="#c6efff" opacity=".85"/>
+ </g>
+ <path d="m0 594 214-38 126-38 76-44 62-13 31 13 48-8 37 17h104l39-8 22 3 55-28 52 17 65-14 69 24v163H0z" fill="#0c1021"/>
+ <path d="m399 640 46-51 120-15-44-13 49-29 43-6-23-20 57-24m-35 158-39-47 77-29-50-28 52-17" stroke="#465389" opacity=".7"/>
+ <g fill="#a2d9ff" opacity=".75"><circle cx="504" cy="105" r="2"/><circle cx="540" cy="402" r="2"/><circle cx="739" cy="124" r="2"/><circle cx="825" cy="231" r="2"/><circle cx="815" cy="444" r="2"/><circle cx="367" cy="151" r="2"/><circle cx="926" cy="118" r="2"/><circle cx="588" cy="144" r="1"/><circle cx="766" cy="369" r="1"/></g>
+</svg>

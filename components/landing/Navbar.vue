@@ -1,85 +1,27 @@
-<script setup>
-const menuitems = [
-  {
-    title: "首页",
-    path: "/#",
-  },
-  {
-    title: "定价",
-    path: "/pricing",
-  },
-  {
-    title: "关于我们",
-    path: "/about",
-  },
-  {
-    title: "联系我们",
-    path: "/contact",
-  },
-];
-
-const open = ref(false);
+<script setup lang="ts">
+const menu = ref(false)
+const route = useRoute()
+watch(() => route.fullPath, () => { menu.value = false })
+const sections = [
+  ['首页','/','lucide:house'], ['公告','/announcements','lucide:megaphone'], ['数据库','/database','lucide:database'],
+  ['论坛','/forum','lucide:messages-square'], ['积分商店','/shop','lucide:shopping-bag'], ['我的账户','/account','lucide:user-round'],
+]
 </script>
-
 <template>
-  <LandingContainer>
-    <header class="flex flex-col lg:flex-row justify-between items-center my-5">
-      <div class="flex w-full lg:w-auto items-center justify-between">
-        <a href="/" class="text-lg"
-          ><span class="font-bold text-slate-800">志行</span
-          ><span class="text-slate-500">工作室</span>
-        </a>
-        <div class="block lg:hidden">
-          <button @click="open = !open" class="text-gray-800">
-            <svg
-              fill="currentColor"
-              class="w-4 h-4"
-              viewBox="0 0 20 20"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <title>Menu</title>
-              <path
-                v-show="open"
-                fill-rule="evenodd"
-                clip-rule="evenodd"
-                d="M18.278 16.864a1 1 0 01-1.414 1.414l-4.829-4.828-4.828 4.828a1 1 0 01-1.414-1.414l4.828-4.829-4.828-4.828a1 1 0 011.414-1.414l4.829 4.828 4.828-4.828a1 1 0 111.414 1.414l-4.828 4.829 4.828 4.828z"
-              ></path>
-              <path
-                v-show="!open"
-                fill-rule="evenodd"
-                d="M4 5h16a1 1 0 010 2H4a1 1 0 110-2zm0 6h16a1 1 0 010 2H4a1 1 0 010-2zm0 6h16a1 1 0 010 2H4a1 1 0 010-2z"
-              ></path>
-            </svg>
-          </button>
-        </div>
-      </div>
-      <nav
-        class="w-full lg:w-auto mt-2 lg:flex lg:mt-0"
-        :class="{ block: open, hidden: !open }"
-      >
-        <ul class="flex flex-col lg:flex-row lg:gap-3">
-          <li v-for="item of menuitems">
-            <a
-              :href="item.path"
-              class="flex lg:px-3 py-2 text-gray-600 hover:text-gray-900"
-            >
-              {{ item.title }}
-            </a>
-          </li>
-        </ul>
-        <div class="lg:hidden flex items-center mt-3 gap-4">
-          <LandingLink href="#" styleName="muted" block size="md"
-            >Log in</LandingLink
-          >
-          <LandingLink href="#" size="md" block>Sign up</LandingLink>
-        </div>
+  <header class="topbar">
+    <div class="frame top-inner">
+      <NuxtLink to="/" class="brand" aria-label="艾泽拉斯社区首页">
+        <span class="brand-mark"><Icon name="lucide:orbit" /></span>
+        <span>艾泽拉斯<span class="brand-sub">AZEROTH COMMUNITY</span></span>
+      </NuxtLink>
+      <button class="menu-button" type="button" :aria-expanded="menu" aria-controls="primary-navigation" @click="menu = !menu">
+        <Icon :name="menu ? 'lucide:x' : 'lucide:menu'" /> <span>{{ menu ? '关闭' : '菜单' }}</span>
+      </button>
+      <nav id="primary-navigation" class="top-nav" :class="{ open:menu }" aria-label="主导航">
+        <NuxtLink v-for="[label,url,icon] in sections" :key="url" :to="url" :class="{ selected:url === '/' ? route.path === '/' : route.path === url || route.path.startsWith(url + '/') }">
+          <Icon :name="icon" /> {{ label }}
+        </NuxtLink>
       </nav>
-      <div>
-        <div class="hidden lg:flex items-center gap-4">
-          <a href="#">Log in</a>
-          <LandingLink href="#" size="md">Sign up</LandingLink>
-        </div>
-      </div>
-    </header>
-  </LandingContainer>
+    </div>
+  </header>
 </template>

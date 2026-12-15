@@ -1,0 +1,48 @@
+import mysql from 'mysql2/promise'
+import { readFile } from 'node:fs/promises'
+import { randomBytes, scrypt as derive } from 'node:crypto'
+import { promisify } from 'node:util'
+const scrypt = promisify(derive)
+const name = process.env.DB_NAME ?? 'azeroth_community'
+if (!/^[a-zA-Z][a-zA-Z0-9_]{0,47}$/.test(name)) throw Error('Invalid DB_NAME')
+const host = process.env.DB_HOST ?? '127.0.0.1'
+const local = ['127.0.0.1','localhost','::1'].includes(host)
+const caFile = process.env.DB_SSL_CA_FILE
+if (!local && !caFile) throw Error('DB_SSL_CA_FILE is required for a remote host')
+const db = await mysql.createConnection({
+  host, allowPublicKeyRetrieval: local && !caFile,
+  ssl: caFile ? { ca: await readFile(caFile), rejectUnauthorized:true, verifyIdentity:true } : undefined,
+  port: Number(process.env.DB_PORT ?? 3306),
+  user: process.env.DB_USER ?? 'acore', password: process.env.DB_PASSWORD ?? '',
+})
+try {
+  await db.query("SET time_zone = '+00:00'")
+  await db.query('CREATE DATABASE IF NOT EXISTS ?? CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci', [name])
+  await db.query('USE ??', [name])
+  for (const script of ['schema', 'seed']) {
+    const sql = await readFile(new URL('../database/' + script + '.sql', import.meta.url), 'utf8')
+    for (const statement of sql.split(/;\s*(?:\r?\n|$)/).map(s => s.trim()).filter(Boolean)) await db.query(statement)
+  }
+  if (process.argv.includes('--demo')) {
+    const username = process.env.DEMO_USERNAME
+    const password = process.env.DEMO_PASSWORD
+    if (!username || !/^[a-z0-9_]{3,32}$/.test(username) || !password || password.length < 6 || password.length > 128) {
+      throw Error('Provide DEMO_USERNAME and DEMO_PASSWORD (6–128 chars; demo only)')
+    }
+    const salt = randomBytes(16).toString('hex')
+    const hash = salt + ':' + (await scrypt(password, salt, 64)).toString('hex')
+    await db.beginTransaction()
+    try {
+      const [result] = await db.execute('INSERT IGNORE INTO users (username, display_name, password_hash) VALUES (?, ?, ?)', [username, '测试冒险者', hash])
+      if (result.affectedRows) {
+        await db.execute('INSERT INTO points_accounts VALUES (?, 200)', [result.insertId])
+        await db.execute('INSERT INTO points_records (user_id,delta,reason) VALUES (?,200,?)', [result.insertId, '本地测试积分'])
+      }
+      await db.query("INSERT IGNORE INTO shop_products (sku,name,description,cost,stock) VALUES ('demo-badge','先锋纪念徽章','本地测试商品，不发放任何游戏物品。',30,10), ('demo-banner','营地纪念旌旗','本地测试商品，不发放任何游戏物品。',80,5)")
+      await db.commit()
+    } catch (e) { await db.rollback(); throw e }
+  }
+  console.log('Database ready:', name)
+} finally {
+  await db.end()
+}
