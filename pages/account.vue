@@ -7,6 +7,7 @@ const { data:account, error, status, refresh } = await useFetch<Account>('/api/c
 const { pending, message, feedback, submit } = useCommunityMutation()
 const form = reactive({ username:'',email:'',identifier:'',password:'' })
 const verifyToken=ref('')
+const verifyGamePassword=ref('')
 const signupSent=ref(false)
 onMounted(() => {
   const token=new URLSearchParams(window.location.hash.slice(1)).get('verify')
@@ -19,7 +20,7 @@ const autoRetryPending = ref(false)
 const gameBlock=computed(() => {
   const user=account.value?.user
   if (!user) return '请先登录社区账号。'
-  if (user.game_status==='created') return '同名游戏账号已经创建。为避免覆盖已有账号，不能重新创建；登录游戏时请用用户名。'
+  if (user.game_status==='created') return '同名游戏账号已经创建。网站不提供改名、重设游戏密码或重建功能；登录游戏时请用用户名。'
   if (autoRetryPending.value) return '正在等待自动重试，最多两次。请勿重复提交。'
   if (user.game_status==='processing') return '建号请求正在处理或结果未确认，请刷新后查看。'
   if (!user.email) return '当前社区账号尚无已验证邮箱，请使用已验证邮箱的社区账号。'
@@ -79,8 +80,8 @@ function authenticate() {
   })
 }
 function verify() {
-  return submit<ProvisionResult>('verify-email',{token:verifyToken.value,password:form.password},async result => {
-    verifyToken.value=''; form.password=''
+  return submit<ProvisionResult>('verify-email',{token:verifyToken.value,password:form.password,gamePassword:verifyGamePassword.value},async result => {
+    verifyToken.value=''; form.password=''; verifyGamePassword.value=''
     await navigateTo('/account',{replace:true})
     await refresh()
     autoRetryPending.value=!!result.autoRetryPending
@@ -117,8 +118,12 @@ function unlink() {
     <p v-if="status==='pending' && !account" class="muted" role="status">正在加载账户…</p>
     <section v-else-if="verifyToken" class="panel section-card auth-panel">
       <form class="form-grid" @submit.prevent="verify">
-        <h2>确认邮箱</h2><p class="muted">输入注册时的密码，再确认启用账号。</p>
-        <label>注册密码<input v-model="form.password" required maxlength="128" type="password" autocomplete="current-password"></label>
+        <h2>确认邮箱</h2><p class="muted">输入注册时的社区密码，再确认启用账号。</p>
+        <label>社区密码<input v-model="form.password" required maxlength="128" type="password" autocomplete="current-password"></label>
+        <template v-if="account?.gameProvisioningConfigured">
+          <label>单独的游戏密码（选填）<input v-model="verifyGamePassword" type="password" autocomplete="new-password" maxlength="16" placeholder="留空则使用社区密码"></label>
+          <p class="muted text-sm">游戏密码支持 1–16 位英文字母、数字或英文符号，不含空格。社区密码不符合此规则时，请单独填写。建议两个账号使用不同的密码。</p>
+        </template>
         <div><button type="submit" class="button primary" :disabled="pending">确认注册</button></div>
       </form>
     </section>
@@ -153,8 +158,8 @@ function unlink() {
           <template v-else>
             <p class="muted">只通过官方接口补建同名游戏账号，不会删除或覆盖已有账号。若结果待核对，请先让管理员检查游戏库。</p>
             <label>当前社区密码<input v-model="gameCredentials.current" type="password" autocomplete="current-password" required maxlength="128"></label>
-            <label>单独的游戏密码（选填）<input v-model="gameCredentials.gamePassword" type="password" autocomplete="new-password" minlength="10" maxlength="16" placeholder="留空则使用当前社区密码"></label>
-            <p class="muted text-sm">游戏密码允许 10–16 位字母、数字或 !@#%_+.-；设置后不会修改社区密码。</p>
+            <label>单独的游戏密码（选填）<input v-model="gameCredentials.gamePassword" type="password" autocomplete="new-password" maxlength="16" placeholder="留空则使用当前社区密码"></label>
+            <p class="muted text-sm">游戏密码支持 1–16 位英文字母、数字或英文符号，不含空格。建议单独设置，不影响社区密码。</p>
           </template>
           <div><button class="button secondary" type="submit" :disabled="pending || !!gameBlock" :aria-describedby="gameBlock ? 'game-account-block' : undefined">{{ account.user.game_status==='created' ? '游戏账号已创建' : '补建游戏账号' }}</button></div>
         </form>

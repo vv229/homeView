@@ -3,6 +3,18 @@ import { request as httpsRequest } from 'node:https'
 
 export type ProvisionOutcome = 'created' | 'refused_before_delivery' | 'unconfirmed'
 
+// AzerothCore takes one space-delimited password token (maximum 16 characters).
+export function validGamePassword(value:string) {
+  return value.length>=1 && value.length<=16 && !/[^\x21-\x7e]/.test(value)
+}
+
+const xmlEntities:Record<string,string>={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}
+export function buildCreateAccountBody(user:string,password:string) {
+  if (user.length<3 || user.length>16 || /[^a-z0-9_]/.test(user) || !validGamePassword(password)) return null
+  const command=('account create '+user+' '+password).replace(/[&<>"']/g,char=>xmlEntities[char]!)
+  return '<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ac="urn:AC"><s:Body><ac:executeCommand><command>'+command+'</command></ac:executeCommand></s:Body></s:Envelope>'
+}
+
 /** Use a direct, fresh connection. Only a refused connect syscall guarantees
  * that there was no remote recipient to receive the command. */
 export function callProvisionSoap(endpoint:URL, authorization:string, body:string):Promise<ProvisionOutcome> {

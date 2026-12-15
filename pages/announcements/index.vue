@@ -17,6 +17,7 @@ usePortalLiveRefresh(async signal=>{
     <nav class="tabs" aria-label="公告分类">
       <NuxtLink class="tab" :class="{active:!category}" to="/announcements">全部公告</NuxtLink>
       <NuxtLink v-for="(label,key) in announcementLabels" :key="key" class="tab" :class="{active:category===key}" :to="{query:{category:key}}">{{ label }}</NuxtLink>
+      <NuxtLink class="tab" to="/announcements/progression"><Icon name="lucide:flag" /> 渐进计划</NuxtLink>
     </nav>
     <section class="panel section-card" aria-label="公告列表">
       <p v-if="error" class="notice" role="alert">{{ friendlyError(error) }}</p>

@@ -29,7 +29,7 @@ const metrics = computed(() => [
   <LandingHero :launch="game?.links.launch" />
   <div class="frame home-flow">
     <section class="metrics" aria-label="服务器概况">
-      <article v-for="item in metrics" :key="item.title" class="metric panel"><span class="icon-tile"><Icon :name="item.icon" /></span><div><span>{{ item.title }}</span><strong>{{ item.value }}</strong></div></article>
+      <article v-for="item in metrics" :key="item.title" class="metric panel"><span class="icon-tile"><Icon :name="item.icon" /></span><div><span>{{ item.title }}</span><strong v-if="item.icon === 'lucide:flag'"><NuxtLink to="/announcements/progression">{{ item.value }}</NuxtLink></strong><strong v-else>{{ item.value }}</strong></div></article>
     </section>
     <p v-if="error" class="notice">社区数据库未连接，公告与论坛暂不可读。</p>
     <div class="split">

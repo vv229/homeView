@@ -81,3 +81,32 @@ export async function getStoreItems(ids:number[]) {
     'SELECT entry AS id,name,stackable AS maxStack FROM acore_world.item_template WHERE entry IN ('+keys.map(()=>'?').join(',')+')',keys)
   return items.map(item=>({id:item.id,name:item.name,maxStack:item.maxStack>0?item.maxStack:1}))
 }
+
+type PendingWorldItem = RowDataPacket & {id:number;name:string;displayId:number;itemClass:number}
+export async function pendingWorldItems(term:string, after:number) {
+  // The game connection cannot see community tables. Pass only mapped item IDs,
+  // as data rather than SQL, so exclusions include disabled products as well.
+  const mapped=await rows<{game_item_id:number}>('SELECT DISTINCT game_item_id FROM shop_products WHERE game_item_id IS NOT NULL')
+  const exact=/^\d+$/.test(term)
+  if(exact && (!Number.isSafeInteger(Number(term)) || Number(term)<1 || Number(term)>16777215)) return {items:[],next:null}
+  const pattern='%'+term.replace(/[=%_]/g,c=>'='+c)+'%'
+  const world=async (localized:boolean)=>{
+    const args:(number|string)[]=[JSON.stringify(mapped.map(row=>row.game_item_id)),after]
+    const match=term ? exact ? ' AND t.entry=?' : (localized ? " AND (t.name LIKE ? ESCAPE '=' OR l.Name LIKE ? ESCAPE '=')" : " AND t.name LIKE ? ESCAPE '='") : ''
+    if(term) args.push(exact?Number(term):pattern)
+    if(term && !exact && localized) args.push(pattern)
+    const sql="SELECT t.entry AS id,"+(localized?"COALESCE(NULLIF(l.Name,''),t.name)":"t.name")+" AS name,t.displayid AS displayId,t.class AS itemClass "
+      +"FROM acore_world.item_template t "+(localized?"LEFT JOIN acore_world.item_template_locale l ON l.ID=t.entry AND l.locale='zhCN' ":"")
+      +"WHERE NOT EXISTS (SELECT 1 FROM JSON_TABLE(?, '$[*]' COLUMNS(item INT PATH '$')) m WHERE m.item=t.entry) AND t.entry>0 AND t.entry>?"+match+' ORDER BY t.entry LIMIT 25'
+    return (await shopGamePool().execute<PendingWorldItem[]>(sql,args))[0]
+  }
+  let found:PendingWorldItem[]
+  try { found=await world(true) }
+  catch(e) {
+    const code=(e as {code?:string})?.code
+    if(!['ER_TABLEACCESS_DENIED_ERROR','ER_COLUMNACCESS_DENIED_ERROR','ER_NO_SUCH_TABLE','ER_BAD_FIELD_ERROR'].includes(code??'')) throw e
+    found=await world(false)
+  }
+  const items=found.slice(0,24).map(({id,name,displayId,itemClass})=>({id,name,displayId,itemClass}))
+  return {items,next:found.length>24 ? items[items.length-1]!.id : null}
+}

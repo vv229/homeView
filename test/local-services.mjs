@@ -47,7 +47,7 @@ const soap=http.createServer(async (req,res)=>{
     } else res.end('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><ac:executeCommandResponse xmlns:ac="urn:AC"><result>Mail sent</result></ac:executeCommandResponse></s:Body></s:Envelope>')
     return
   }
-  const match=body.match(/<command>account create ([a-z0-9_]{3,16}) [A-Za-z0-9!@#%_+.\-]{10,16}<\/command>/)
+  const match=body.match(/<command>account create ([a-z0-9_]{3,16}) ((?:&(?:amp|lt|gt|quot|apos);|[^\s&<>"']){1,16})<\/command>/)
   if(!authorized || !match){
     res.writeHead(403);res.end();return
   }

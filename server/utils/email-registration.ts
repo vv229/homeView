@@ -1,7 +1,8 @@
 import {createError,type H3Event} from 'h3'
 import {authLimit,passwordHash,passwordMatches,startSession} from './community-auth'
 import {change,rows,transaction} from './community-db'
-import {completeInitialGameProvision,gameProvisionConfigured,gameProvisionEnabled,validGamePassword} from './ac-provision'
+import {completeInitialGameProvision,gameProvisionConfigured,gameProvisionEnabled,gamePasswordHelp} from './ac-provision'
+import {validGamePassword} from './provision-soap'
 import {sendVerification,verificationMailConfig} from './verification-mail'
 import { createHash, randomBytes } from 'node:crypto'
 
@@ -21,8 +22,8 @@ export function normalizeEmail(value: string) {
 export async function startRegistration(event:H3Event, email:string, username:string, password:string) {
   await authLimit(event,'register',8)
   const mail = verificationMailConfig()
-  if (gameProvisionEnabled() && (username.length > 16 || !validGamePassword(password))) {
-    registrationError(400,'游戏联动已开启：用户名最多 16 个字符；密码须为 10–16 位字母、数字或 !@#%_+.-。')
+  if (gameProvisionEnabled() && username.length > 16) {
+    registrationError(400,'游戏联动已开启：用户名最多 16 个字符。')
   }
   const hash = await passwordHash(password)
   const token = randomBytes(32).toString('hex')
@@ -48,7 +49,7 @@ export async function startRegistration(event:H3Event, email:string, username:st
   await sendVerification(mail,email,token)
   return { ok:true }
 }
-export async function confirmRegistration(event:H3Event, token:string, password:string) {
+export async function confirmRegistration(event:H3Event, token:string, password:string, gamePassword?:string) {
   await authLimit(event,'verify',15)
   if (!/^[a-f0-9]{64}$/.test(token)) registrationError(400,'验证链接无效。')
   const key = tokenHash(token)
@@ -57,6 +58,10 @@ export async function confirmRegistration(event:H3Event, token:string, password:
     WHERE v.token_hash=? AND v.expires_at>UTC_TIMESTAMP() AND u.email_verified_at IS NULL`,[key])
   if (!candidate || !await passwordMatches(password,candidate.password_hash)) registrationError(400,'验证链接无效或密码不正确。过期可重新提交注册以获取新邮件。')
   const game = gameProvisionConfigured()
+  const provisionPassword = gamePassword ?? password
+  if (game && !validGamePassword(provisionPassword)) {
+    registrationError(400, '请填写单独的游戏密码。'+gamePasswordHelp)
+  }
   const user = await transaction(async db => {
     // Lock users before verification rows, matching the signup/resend lock order.
     const [u] = await rows<Pending>('SELECT id,username,password_hash,email_verified_at FROM users WHERE id=? FOR UPDATE',[candidate.user_id],db)
@@ -68,7 +73,7 @@ export async function confirmRegistration(event:H3Event, token:string, password:
     return u
   })
   const provision = game
-    ? await completeInitialGameProvision(user,password)
+    ? await completeInitialGameProvision(user,provisionPassword)
     : {ok:true,gameStatus:'not_created',autoRetryPending:false}
   await startSession(event,user.id)
   return provision

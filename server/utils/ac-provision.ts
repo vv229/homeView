@@ -1,10 +1,11 @@
 import {createError,type H3Event} from 'h3'
 import {authLimit,passwordMatches} from './community-auth'
 import {change,rows} from './community-db'
-import { callProvisionSoap, type ProvisionOutcome } from './provision-soap'
+import { buildCreateAccountBody, callProvisionSoap, validGamePassword, type ProvisionOutcome } from './provision-soap'
 import { bindNewGameIdentity } from './store-game-data'
 
 // Use only the official worldserver SOAP command. No auth SQL writes.
+export const gamePasswordHelp = '游戏密码需为 1–16 位英文字母、数字或英文符号，不能有空格。'
 export function gameProvisionEnabled() {
   return process.env.AC_SOAP_ENABLED === 'true'
 }
@@ -97,23 +98,21 @@ export async function provisionActivatedUser(event:H3Event,id:number,communityPa
     'SELECT username,password_hash,email_verified_at,game_status FROM users WHERE id=?',[id])
   if (!user || !user.email_verified_at) throw createError({statusCode:403,data:{message:'请先验证社区邮箱。'}})
   if (!await passwordMatches(communityPassword,user.password_hash)) throw createError({statusCode:401,data:{message:'社区密码不正确。'}})
-  if (!/^[a-z0-9_]{3,16}$/.test(user.username) || !validGamePassword(gamePassword)) {
-    throw createError({statusCode:400,data:{message:'游戏用户名需为 3–16 位字母、数字或下划线；游戏密码需为 10–16 位字母、数字或 !@#%_+.-。'}})
+  if (!/^[a-z0-9_]{3,16}$/.test(user.username)) {
+    throw createError({statusCode:400,data:{message:'游戏用户名需为 3–16 位字母、数字或下划线。'}})
   }
+  if (!validGamePassword(gamePassword)) throw createError({statusCode:400,data:{message:'请填写单独的游戏密码。'+gamePasswordHelp}})
   const claim=await change(`UPDATE users SET game_status='processing'
     WHERE id=? AND email_verified_at IS NOT NULL AND password_hash=? AND game_status IN ('not_created','needs_review')`,[id,user.password_hash])
   if (!claim.affectedRows) throw createError({statusCode:409,data:{message:'游戏账号已创建、正在处理，或账户密码已变更。请刷新后查看。'}})
   return completeInitialGameProvision({id,username:user.username,password_hash:user.password_hash},gamePassword)
 }
 
-export function validGamePassword(value:string) {
-  return /^[A-Za-z0-9!@#%_+.\-]{10,16}$/.test(value)
-}
 async function requestCreateGameAccount(user:string,password:string):Promise<ProvisionOutcome> {
-  if (!gameProvisionEnabled() || !/^[a-z0-9_]{3,16}$/.test(user) || !validGamePassword(password)) return 'unconfirmed'
+  const body=buildCreateAccountBody(user,password)
+  if (!gameProvisionEnabled() || !body) return 'unconfirmed'
   try {
     const {endpoint,user:admin,pass}=soapConfig()
-    const body='<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ac="urn:AC"><s:Body><ac:executeCommand><command>account create '+user+' '+password+'</command></ac:executeCommand></s:Body></s:Envelope>'
     return await callProvisionSoap(endpoint,'Basic '+Buffer.from(admin+':'+pass).toString('base64'),body)
   } catch { return 'unconfirmed' }
 }

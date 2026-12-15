@@ -92,7 +92,7 @@ async function read(event: H3Event, action: string) {
   }
   if (action === 'account') {
     const user = await sessionUser(event)
-    if (!user) return { user: null, balance: 0, records: [], characters: [], gameProvisioningConfigured:false }
+    if (!user) return { user: null, balance: 0, records: [], characters: [], gameProvisioningConfigured:gameProvisionConfigured() }
     const [[account], records, characters] = await Promise.all([
       rows<{ balance: number }>('SELECT balance FROM points_accounts WHERE user_id=?',[user.id]),
       rows('SELECT id,delta,reason,created_at FROM points_records WHERE user_id=? ORDER BY id DESC LIMIT 30',[user.id]),
@@ -109,7 +109,8 @@ async function write(event: H3Event, action: string) {
     if (!/^[a-z0-9_]{3,32}$/.test(username)) fail(400,'用户名仅支持字母、数字和下划线。')
     return startRegistration(event,normalizeEmail(field(b.email,3,254,'邮箱')),username,field(b.password,10,128,'密码',false))
   }
-  if (action === 'verify-email') return confirmRegistration(event,field(b.token,64,64,'验证码',false),field(b.password,1,128,'密码',false))
+  if (action === 'verify-email') return confirmRegistration(event,field(b.token,64,64,'验证码',false),field(b.password,1,128,'社区密码',false),
+    b.gamePassword==null || b.gamePassword==='' ? undefined : field(b.gamePassword,1,16,'游戏密码',false))
   if (action === 'login') {
     const identifier = field(b.identifier ?? b.username,3,254,'邮箱或用户名').toLowerCase()
     const password = field(b.password,1,128,'密码',false)
@@ -126,7 +127,7 @@ async function write(event: H3Event, action: string) {
   const user = await requireUser(event)
   if (action === 'provision-game') {
     const password=field(b.current,1,128,'当前社区密码',false)
-    const gamePassword=b.gamePassword ? field(b.gamePassword,10,16,'游戏密码',false) : password
+    const gamePassword=b.gamePassword==null || b.gamePassword==='' ? password : field(b.gamePassword,1,16,'游戏密码',false)
     return provisionActivatedUser(event,user.id,password,gamePassword)
   }
   if (action === 'profile') {

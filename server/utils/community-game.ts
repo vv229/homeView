@@ -1,5 +1,7 @@
 import mysql, {type Pool,type RowDataPacket} from 'mysql2/promise'
 import type { Game, Hero } from '~/shared/community'
+import { stageLabel } from '../../shared/progression'
+import { getProgressionPlan } from './progression-plan'
 import { achievementDefinitions, describeAchievement } from './achievement-dbc'
 
 function httpUrl(value?: string) {
@@ -35,8 +37,9 @@ export function getGameDirectory(): Promise<Game> {
   return building
 }
 async function buildDirectory(): Promise<Game> {
+  const current = process.env.AC_GAME_PHASE?.trim() ? null : (await getProgressionPlan()).current
   const info:Game = {
-    status:{state:'unconfigured',online:null,phase:process.env.AC_GAME_PHASE || null,uptime:null},
+    status:{state:'unconfigured',online:null,phase:process.env.AC_GAME_PHASE?.trim() || (current ? stageLabel(current) : null),uptime:null},
     players:[],achievements:[],
     links:{launch:httpUrl(process.env.GAME_LAUNCH_URL),map:httpUrl(process.env.GAME_MAP_URL),dkp:httpUrl(process.env.GAME_DKP_URL)},
   }

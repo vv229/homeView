@@ -1,0 +1,11 @@
+{
+  "name": "homeview-game-icons",
+  "private": true,
+  "type": "module",
+  "description": "Optional local-only WoW 3.3.5a icon importer",
+  "dependencies": {
+    "@jamiephan/stormlib": "0.4.0",
+    "@wowserhq/format": "0.28.0",
+    "pngjs": "7.0.0"
+  }
+}

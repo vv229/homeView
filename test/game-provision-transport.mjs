@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
-import {callProvisionSoap} from '../server/utils/provision-soap.ts'
-const command='<command>account create test_user fixture123456</command>'
+import {buildCreateAccountBody,callProvisionSoap,validGamePassword} from '../server/utils/provision-soap.ts'
+const command=buildCreateAccountBody('test_user','123')
+assert.match(command,/<command>account create test_user 123<\/command>/)
+assert.match(buildCreateAccountBody('test_user', `"'<>&`),/account create test_user &quot;&apos;&lt;&gt;&amp;/)
+assert(validGamePassword('1'))
+assert(validGamePassword('1234567890123456'))
+assert.equal(buildCreateAccountBody('test_user\n','1'),null)
+for (const invalid of ['', '12345678901234567', '1 2', '1\t2','1\n','密码','1\0']) {
+  assert(!validGamePassword(invalid))
+  assert.equal(buildCreateAccountBody('test_user',invalid),null)
+}
 const fakeHeader='Basic '+Buffer.from('fixture:fixture-password').toString('base64')
 const success='<ns:executeCommandResponse><result>Test account created</result></ns:executeCommandResponse>'
 let scenario='confirmed', received=0

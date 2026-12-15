@@ -1,3 +1,4 @@
+import { pendingWorldItems } from '../../utils/store-game-data'
 import { change, rows, transaction, type Db } from '../../utils/community-db'
 import { isCatalogCategory, validShopImage } from '../../../shared/store-catalog'
 import { requireUser } from '../../utils/community-auth'
@@ -25,6 +26,17 @@ export default defineEventHandler(async event=>{
   if (!(await rows('SELECT slot FROM sysadmin_role WHERE slot=1 AND user_id=?',[admin.id])).length) error(403,'仅 SysAdmin 可访问。')
   const action=getRouterParam(event,'action')
   if(event.method==='GET') {
+    if(action==='pending-items') {
+      const q=getQuery(event)
+      const after=typeof q.after==='string' && /^\d+$/.test(q.after) ? Number(q.after) : 0
+      if(!Number.isSafeInteger(after)||after>16777215) error(400,'无效的物品分页参数。')
+      const term=typeof q.search==='string' ? q.search.trim().slice(0,80) : ''
+      try { return await pendingWorldItems(term,after) }
+      catch(e) {
+        if(typeof e==='object' && e && 'statusCode' in e) throw e
+        error(503,'无法读取游戏物品库，请检查只读连接和物品目录新增授权。')
+      }
+    }
     if(action==='overview') {
       const q=String(getQuery(event).search ?? '').trim().slice(0,50)
       const filter='%'+q.replace(/[=%_]/g,c=>'='+c)+'%'
@@ -92,6 +104,9 @@ export default defineEventHandler(async event=>{
       const compare=b.compare_cost===undefined || b.compare_cost===null || b.compare_cost==='' ? 0 : integer(b.compare_cost,cost+1,100000000)
       const values=[sku,name,desc,cost,stock,item,count,category,tag,picture,compare]
       const id=b.id===null || b.id===undefined ? null : integer(b.id,1,4294967295)
+      if(id===null && b.fromPending===true && (await rows('SELECT id FROM shop_products WHERE game_item_id=? LIMIT 1',[item],db)).length) {
+        error(409,'这个游戏物品已经登记，去「商品管理」编辑已有商品。')
+      }
       let target:number
       try {
         if(id!==null) {

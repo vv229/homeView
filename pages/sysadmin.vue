@@ -15,9 +15,43 @@ const newRequestKey=()=>crypto.randomUUID()
 const selected=ref<User|null>(null)
 const points=reactive({delta:0,reason:'',requestKey:''})
 const moderation=ref<Post|null>(null), moderationReason=ref('')
-const blank=()=>({id:null as number|null,sku:'',name:'',description:'',cost:1,stock:0,active:false,game_item_id:0,game_item_count:1,category:'other' as CatalogCategory,catalog_tag:'',catalog_image:'',compare_cost:null as number|null})
+const blank=()=>({id:null as number|null,sku:'',name:'',description:'',cost:1 as number|'',stock:0 as number|'',active:false,game_item_id:0,game_item_count:1,category:'other' as CatalogCategory,catalog_tag:'',catalog_image:'',compare_cost:null as number|null})
 const product=reactive(blank())
-function edit(item:Goods) { Object.assign(product,blank(),{...item,category:catalogCategory(item.category).key,active:Boolean(item.active),game_item_id:item.game_item_id ?? 0}) }
+function edit(item:Goods) { fromPending.value=false; Object.assign(product,blank(),{...item,category:catalogCategory(item.category).key,active:Boolean(item.active),game_item_id:item.game_item_id ?? 0}) }
+type WorldItem={id:number;name:string;displayId:number;itemClass:number}
+const pendingTerm=ref('')
+const appliedPendingTerm=ref('')
+const pendingResults=ref<{items:WorldItem[];next:number|null}|null>(null)
+const pendingHistory=ref([0])
+const pendingLoading=ref(false)
+const pendingError=ref('')
+const fromPending=ref(false)
+function switchTab(key:string) {
+ tab.value=key
+ if(key==='pending-items' && !pendingResults.value) void findPending()
+}
+async function findPending(direction=0) {
+ if(pendingLoading.value) return
+ const term=direction===0 ? pendingTerm.value.trim() : appliedPendingTerm.value
+ const history=pendingHistory.value
+ const after=direction===1 ? pendingResults.value?.next : direction===-1 ? history.at(-2) : 0
+ if(after===undefined||after===null) return
+ pendingLoading.value=true;pendingError.value=''
+ try {
+   pendingResults.value=await $fetch('/api/sysadmin/pending-items',{query:{search:term,after}})
+   if(!direction) {appliedPendingTerm.value=term;pendingHistory.value=[0]}
+   else if(direction===1) pendingHistory.value=[...history,after]
+   else pendingHistory.value=history.slice(0,-1)
+ } catch(e) {pendingError.value=friendlyError(e)}
+ finally {pendingLoading.value=false}
+}
+function chooseGameItem(item:WorldItem) {
+ const category:CatalogCategory=item.itemClass===0?'consumable':item.itemClass===1?'container':[2,4].includes(item.itemClass)?'equipment':'other'
+ Object.assign(product,blank(),{sku:'game-'+item.id,name:item.name,description:'游戏物品 #'+item.id,game_item_id:item.id,category,
+   catalog_image:item.displayId>0?'/shop-art/game/'+item.displayId+'.png':'',cost:'',stock:''})
+ fromPending.value=true
+ tab.value='goods'
+}
 async function submit(action:string,body:Record<string,unknown>,reset?:()=>void) {
  if(pending.value) return
  pending.value=true;notice.value='';feedback.value=''
@@ -34,7 +68,7 @@ const states:Record<string,string>={not_created:'未建号',processing:'处理�
   <div v-if="error" class="notice" role="alert">{{ friendlyError(error) }} <NuxtLink to="/account" class="text-link">前往账户</NuxtLink></div>
   <template v-else-if="data">
    <nav class="tabs" aria-label="后台板块">
-    <button v-for="[key,title] in [['users','账号与积分'],['posts','论坛管理'],['goods','商品管理'],['orders','发货订单']]" :key="key" type="button" class="tab" :class="{active:tab===key}" @click="tab=key!">{{ title }}</button>
+    <button v-for="[key,title] in [['users','账号与积分'],['posts','论坛管理'],['pending-items','待上架游戏物品'],['goods','商品管理'],['orders','发货订单']]" :key="key" type="button" class="tab" :class="{active:tab===key}" @click="switchTab(key!)">{{ title }}</button>
    </nav>
    <p v-if="notice" class="notice" role="alert">{{ notice }}</p>
    <p v-if="feedback" class="success" role="status">{{ feedback }}</p>
@@ -58,16 +92,31 @@ const states:Record<string,string>={not_created:'未建号',processing:'处理�
     </form>
     <ul class="mini-list"><li v-for="post in data.posts" :key="post.id"><div><strong>{{ post.title }}</strong><br><span class="muted">{{ post.author }} · {{ post.hidden ? '已隐藏' : '公开' }}</span></div><button class="button quiet" @click="moderation=post;moderationReason=''">{{ post.hidden ? '恢复' : '隐藏' }}</button></li></ul>
    </section>
+   <section v-else-if="tab==='pending-items'" class="panel section-card page-stack">
+    <h2>待上架游戏物品</h2>
+    <p class="muted">只读查看游戏库中尚未登记为商品的物品。选择后填写价格和库存，不会自动上架。</p>
+    <form class="actions" @submit.prevent="findPending()"><label>物品名称或 ID <input v-model="pendingTerm" class="search-field" maxlength="80"></label><button class="button secondary" :disabled="pendingLoading">搜索游戏物品</button></form>
+    <p v-if="pendingError" role="alert" class="notice">{{ pendingError }}</p>
+    <p v-else-if="pendingLoading" class="muted">读取游戏物品中…</p>
+    <p v-else-if="pendingResults && !pendingResults.items.length" class="muted">没有未登记的匹配物品。</p>
+    <ul v-if="pendingResults && !pendingLoading" class="mini-list">
+     <li v-for="item in pendingResults.items" :key="item.id">
+      <div class="pending-item"><StoreArtwork class="pending-art" :name="item.name" :src="item.displayId>0?'/shop-art/game/'+item.displayId+'.png':null"/><span><strong>{{ item.name }}</strong><br><span class="muted">物品 #{{ item.id }}</span></span></div>
+      <button type="button" class="button quiet" @click="chooseGameItem(item)">填写上架资料</button>
+     </li>
+    </ul>
+    <div class="actions" aria-label="物品分页"><button type="button" class="button quiet" :disabled="pendingLoading || pendingHistory.length===1" @click="findPending(-1)">上一页</button><span>第 {{ pendingHistory.length }} 页</span><button type="button" class="button quiet" :disabled="pendingLoading || pendingResults?.next==null" @click="findPending(1)">下一页</button></div>
+   </section>
    <section v-else-if="tab==='goods'" class="panel section-card page-stack">
     <h2>{{ product.id ? '编辑商品' : '新建商品' }}</h2>
-    <form class="form-grid" @submit.prevent="submit('product',{...product},()=>Object.assign(product,blank()))">
+    <form class="form-grid" @submit.prevent="submit('product',{...product,fromPending},()=>{Object.assign(product,blank());fromPending=false;pendingResults=null})">
      <div class="split"><label>SKU<input v-model="product.sku" maxlength="50" required></label><label>名称<input v-model="product.name" maxlength="100" required></label></div>
      <label>说明<input v-model="product.description" maxlength="240" required></label>
      <div class="split"><label>积分价格<input v-model.number="product.cost" type="number" min="1" max="100000000" required></label><label>库存<input v-model.number="product.stock" type="number" min="0" max="100000000" required></label></div>
      <div class="split"><label>游戏物品 ID<input v-model.number="product.game_item_id" type="number" min="1" max="4294967295" required></label><label>每份发货数量<input v-model.number="product.game_item_count" type="number" min="1" max="1000" required></label></div>
      <div class="split"><label>商品分类<select v-model="product.category"><option v-for="entry in catalogCategories" :key="entry.key" :value="entry.key">{{ entry.label }}</option></select></label><label>商品标签（选填）<input v-model="product.catalog_tag" maxlength="40" placeholder="例如：物理系"></label></div>
-     <div class="split"><label>原积分价（选填）<input v-model.number="product.compare_cost" type="number" :min="product.cost+1" max="100000000" placeholder="留空不显示划线价"></label><label>商品图路径（选填）<input v-model="product.catalog_image" maxlength="240" placeholder="/shop-art/example.webp"></label></div>
-     <div class="actions"><label class="check"><input v-model="product.active" type="checkbox"> 上架</label><button class="button primary" :disabled="pending">保存商品</button><button type="button" class="button quiet" @click="Object.assign(product,blank())">清空</button></div>
+     <div class="split"><label>原积分价（选填）<input v-model.number="product.compare_cost" type="number" :min="Number(product.cost)+1" max="100000000" placeholder="留空不显示划线价"></label><label>商品图路径（选填）<input v-model="product.catalog_image" maxlength="240" placeholder="/shop-art/example.webp"></label></div>
+     <div class="actions"><label class="check"><input v-model="product.active" type="checkbox"> 上架</label><button class="button primary" :disabled="pending">保存商品</button><button type="button" class="button quiet" @click="Object.assign(product,blank());fromPending=false">清空</button></div>
     </form>
     <ul class="mini-list"><li v-for="item in data.products" :key="item.id"><div><strong>{{ item.name }} · {{ item.sku }}</strong><br><span class="muted">{{ item.active ? '已上架' : '已下架' }} · {{ catalogCategory(item.category).label }} · {{ item.cost }} 积分 · 库存 {{ item.stock }} · {{ item.game_item_id ? '物品 #'+item.game_item_id : '未关联游戏物品' }}</span></div><div class="actions"><button class="button quiet" @click="edit(item)">编辑</button><button class="button quiet" :disabled="pending || (!item.active && !item.game_item_id)" @click="submit('product-active',{id:item.id,active:!item.active})">{{ item.active ? '下架' : '上架' }}</button></div></li></ul>
    </section>
@@ -82,6 +131,7 @@ const states:Record<string,string>={not_created:'未建号',processing:'处理�
 </template>
 
 <style scoped>
+.pending-item{display:flex;align-items:center;gap:10px}.pending-art{width:48px;flex:none}
 .check{display:flex !important;align-items:center;gap:.5rem}
 .check input{width:auto}
 .search-field{background:#0d1628;border:1px solid var(--border);border-radius:6px;padding:6px}
