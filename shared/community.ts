@@ -8,9 +8,10 @@ export type Product = { id:number; name:string; description:string; cost:number;
 export type Order = { id:number; product_name:string; cost:number; created_at:string }
 export type Account = { user:Viewer | null; gameProvisioningConfigured:boolean; balance:number; records:{id:number;delta:number;reason:string;created_at:string}[]; characters:{id:number;realm:string;character_name:string}[] }
 export type Hero = {guid:number; name:string; race:string; className:string; level:number; online:boolean}
+export type GameAchievement = {id:number; player:string; name:string; description:string|null; earnedAt:string|null; points:number|null; level:number|null}
 export type Game = {
   status: { state:'online'|'offline'|'connected'|'unavailable'|'unconfigured'; online:number|null; phase:string|null; uptime:string|null }
-  players:Hero[]; achievements:{player:string;name:string}[]
+  players:Hero[]; achievements:GameAchievement[]
   links:{launch:string|null;map:string|null;dkp:string|null}
 }
 export type Paged<T> = { items:T[]; next:boolean; page:number }

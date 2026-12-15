@@ -35,10 +35,7 @@ const metrics = computed(() => [
       </section>
     </div>
     <div class="split">
-      <section class="panel section-card"><div class="section-header"><h2><Icon name="lucide:trophy" /> 最近成就</h2></div>
-        <div v-for="item in game?.achievements" :key="item.player + item.name" class="list-row"><strong>{{ item.player }}</strong><span>{{ item.name }}</span></div>
-        <PortalEmpty v-if="!game?.achievements.length" title="暂无成就数据" description="接通游戏数据源后显示最新成就。" />
-      </section>
+      <PortalAchievements :items="game?.achievements || []" :state="game?.status.state" />
       <section class="panel section-card"><div class="section-header"><h2><Icon name="lucide:users" /> 在线玩家</h2><NuxtLink to="/database?view=online">玩家列表 <Icon name="lucide:arrow-right" /></NuxtLink></div>
         <div v-for="player in game?.players" :key="player.name" class="list-row"><strong>{{ player.name }}</strong><span>{{ player.race }} · {{ player.level }} 级</span></div>
         <PortalEmpty v-if="!game?.players.length" :title="game?.status.state === 'unconfigured' ? '尚未接入游戏数据' : game?.status.state === 'unavailable' ? '暂时无法读取游戏数据' : '暂无在线玩家'" />

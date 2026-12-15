@@ -1,5 +1,6 @@
 import mysql, {type Pool,type RowDataPacket} from 'mysql2/promise'
 import type { Game, Hero } from '~/shared/community'
+import { achievementDefinitions, describeAchievement } from './achievement-dbc'
 
 function httpUrl(value?: string) {
   try { const url = new URL(value ?? ''); return ['https:', 'http:'].includes(url.protocol) ? url.href : null }
@@ -42,16 +43,17 @@ async function buildDirectory(): Promise<Game> {
   try {
     const db=gamePool()
     if (!db) return info
-    const [[[count]], [players], [achievements], [uptime]] = await Promise.all([
+    const [[[count]], [players], [achievements], [uptime], definitions] = await Promise.all([
       db.execute<(RowDataPacket & {total:number})[]>('SELECT COUNT(*) AS total FROM acore_characters.characters WHERE online=1 AND ' + active),
       db.execute<Character[]>('SELECT '+fields+' FROM acore_characters.characters WHERE online=1 AND '+active+' ORDER BY level DESC,guid DESC LIMIT 50'),
-      db.execute<(RowDataPacket & {name:string;achievement:number})[]>(`SELECT c.name,a.achievement
+      db.execute<(RowDataPacket & {name:string;achievement:number;earned:number})[]>(`SELECT c.name,a.achievement,a.date AS earned
         FROM acore_characters.character_achievement a JOIN acore_characters.characters c ON c.guid=a.guid
-        WHERE c.deleteDate IS NULL AND c.name<>'' ORDER BY a.date DESC,a.guid DESC LIMIT 8`).catch(() => [[]] as const),
+        WHERE c.deleteDate IS NULL AND c.name<>'' ORDER BY a.date DESC,a.achievement DESC,a.guid DESC LIMIT 20`).catch(() => [[]] as const),
       db.execute<(RowDataPacket & {uptime:number})[]>('SELECT uptime FROM acore_auth.uptime WHERE realmid=? ORDER BY starttime DESC LIMIT 1',[Number(process.env.AC_REALM_ID || 1)]).catch(() => [[]] as const),
+      achievementDefinitions(),
     ])
     return {...info,status:{...info.status,state:'connected',online:Number(count?.total ?? 0),uptime:uptime[0] ? Math.floor(uptime[0].uptime/3600)+' 小时 '+ Math.floor(uptime[0].uptime%3600/60)+' 分' : null},
-      players:players.map(hero),achievements:achievements.map(a=>({player:a.name,name:'成就 #' + a.achievement}))}
+      players:players.map(hero),achievements:achievements.filter(a=>!definitions.get(a.achievement)?.hidden).map(a=>describeAchievement(a.achievement,a.name,a.earned,definitions))}
   } catch { return {...info,status:{...info.status,state:'unavailable'}} }
 }
 export async function getArmory(name:string, guid:number | null) {

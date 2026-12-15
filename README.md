@@ -50,11 +50,17 @@ npm run dev
 | --- | --- | --- |
 | `acore_characters` | `characters` | 角色名、职业、种族、等级、在线计数；只展示未删除的角色记录 |
 | `acore_characters` | `character_inventory`、`item_instance` | 已装备栏位，不展示背包或银行 |
-| `acore_characters` | `character_achievement`（可选） | 近期成就 ID；未加载客户端 DBC 名称表时以 ID 展示 |
+| `acore_characters` | `character_achievement`（可选） | 近期成就 ID 和获得日期；名称、说明及积分由成就资料补充 |
 | `acore_world` | `item_template` | 装备名称和物品等级 |
 | `acore_auth` | `uptime`（可选） | 最近一次区服上报的运行时间，不等于实时健康检查 |
 
 不授予门户查询用户对 `acore_auth.account` 或密码、SRP 验证材料的访问。填写 `AC_DB_USER`、`AC_DB_PASSWORD`（以及非默认的本机端口、`AC_REALM_ID`），然后设 `AC_READ_ENABLED=true`，重启门户。当前查询连接只允许本机回环地址。在线人数以角色库标记为准，首页约 20 秒缓存，不把 MySQL 连通视为游戏服在线。地图和 DKP 不把数据库里的保存位置冒充实时地图，仍需配置 `GAME_MAP_URL`、`GAME_DKP_URL` 或接入专门的数据源。门户业务仍只写入 `azeroth_community`。
+
+### 首页近期成就
+
+成就面板固定高度，内部滚动查看最近最多 20 条。角色和日期来自 `acore_characters.character_achievement`；成就名称、说明和积分优先使用 [WotLK 3.3.5a 的 Achievement.dbc](https://www.azerothcore.org/wiki/achievement)。10 到 80 级的等级成就自带中文名称及徽记，不需要额外文件。其他成就若无资料则保留真实 ID，不猜测名称或积分。
+
+要显示更多成就的完整资料，把 AzerothCore 游戏资料目录里的 `dbc/Achievement.dbc` 复制到门户的 `data/dbc/Achievement.dbc`，或者在 `.env` 设置绝对路径，例如 `AC_ACHIEVEMENT_DBC=D:/AzerothCore/Data/dbc/Achievement.dbc`（示例，请换成实际位置）。优先读取简体中文，其次繁体中文及英文；如文件本身没有中文，不能自动变出中文字幕，需使用带中文的数据文件。改路径或更换文件后重启门户。不要把 DBC 放进 `public` 或提交到 Git；此配置不需要写入游戏库。页面使用站内徽记，不需要下载游戏图标资源。
 
 ### 邮箱验证后自动创建游戏账号（可选，唯一写入例外）
 
