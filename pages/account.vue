@@ -5,22 +5,42 @@ const route = useRoute()
 const mode = computed(() => route.query.mode === 'register' ? 'register' : 'login')
 const { data:account, error, status, refresh } = await useFetch<Account>('/api/community/account')
 const { pending, message, feedback, submit } = useCommunityMutation()
-const form = reactive({ username:'',password:'' })
+const form = reactive({ username:'',email:'',identifier:'',password:'' })
+const verifyToken=ref('')
+const signupSent=ref(false)
+onMounted(() => {
+  const token=new URLSearchParams(window.location.hash.slice(1)).get('verify')
+  if (token && /^[a-f0-9]{64}$/.test(token)) verifyToken.value=token
+})
 const profile = ref('')
 const credentials = reactive({ current:'',password:'' })
 const removal = ref<number | null>(null)
 watch(() => account.value?.user?.display_name, value => { profile.value = value ?? '' }, {immediate:true})
-watch(mode, () => { message.value=''; form.password='' })
+watch(mode, () => { message.value=''; form.password=''; signupSent.value=false })
 const returnTo = () => {
   const target = route.query.returnTo
   return typeof target === 'string' && /^\/(?:shop|forum(?:\/\d+)?)$/.test(target) ? target : null
 }
 function authenticate() {
-  return submit(mode.value,form,async () => {
+  if (mode.value==='register') {
+    return submit('register',{username:form.username,email:form.email,password:form.password},() => {
+      form.password=''; signupSent.value=true
+      feedback.value='已发送验证邮件。请打开邮件里的链接完成注册。没有收到时，可用相同信息重新提交。'
+    })
+  }
+  return submit('login',{identifier:form.identifier,password:form.password},async () => {
     form.password=''; await refresh()
     const target = returnTo()
     if (target) await navigateTo(target)
-    else if (mode.value==='register') await navigateTo('/account',{replace:true})
+  })
+}
+function verify() {
+  return submit<{ok:boolean;gameStatus:string}>('verify-email',{token:verifyToken.value,password:form.password},async result => {
+    verifyToken.value=''; form.password=''
+    await navigateTo('/account',{replace:true})
+    await refresh()
+    feedback.value=result.gameStatus==='created' ? '邮箱已确认，社区账号和同名游戏账号均已创建。'
+      : result.gameStatus==='needs_review' ? '邮箱已确认。游戏账号未能确认创建，请联系管理员核对，不会覆盖同名账号。' : '邮箱已确认，社区账号已启用。'
   })
 }
 function profileSave() { return submit('profile',{displayName:profile.value},async () => { await refresh(); feedback.value='个人资料已保存。' }) }
@@ -38,26 +58,40 @@ function unlink() {
     <p v-if="message" class="notice" role="alert">{{ message }}</p>
     <p v-if="feedback" class="success" role="status">{{ feedback }}</p>
     <p v-if="status==='pending' && !account" class="muted" role="status">正在加载账户…</p>
+    <section v-else-if="verifyToken" class="panel section-card auth-panel">
+      <form class="form-grid" @submit.prevent="verify">
+        <h2>确认邮箱</h2><p class="muted">输入注册时的密码，再确认启用账号。</p>
+        <label>注册密码<input v-model="form.password" required maxlength="128" type="password" autocomplete="current-password"></label>
+        <div><button type="submit" class="button primary" :disabled="pending">确认注册</button></div>
+      </form>
+    </section>
     <section v-else-if="!account?.user" class="panel section-card auth-panel">
       <nav class="tabs" aria-label="账户访问">
         <NuxtLink class="tab" :class="{active:mode==='login'}" :to="{query:{returnTo:returnTo() || undefined}}">登录</NuxtLink>
         <NuxtLink class="tab" :class="{active:mode==='register'}" :to="{query:{mode:'register',returnTo:returnTo() || undefined}}">注册</NuxtLink>
       </nav>
       <form class="form-grid" @submit.prevent="authenticate">
-        <label>社区账号<input v-model="form.username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]{3,32}" autocomplete="username"></label>
+        <template v-if="mode==='register'">
+          <label>邮箱<input v-model="form.email" type="email" required maxlength="254" autocomplete="email"></label>
+          <label>用户名<input v-model="form.username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]{3,32}" autocomplete="username"></label>
+        </template>
+        <label v-else>邮箱或用户名<input v-model="form.identifier" required minlength="3" maxlength="254" autocomplete="username"></label>
         <label>密码<input v-model="form.password" required :minlength="mode==='register' ? 10 : 1" maxlength="128" type="password" :autocomplete="mode==='register' ? 'new-password' : 'current-password'"></label>
-        <p v-if="mode==='register'" class="muted text-sm">密码至少 10 个字符。社区账号不用于登录游戏。</p>
-        <div><button type="submit" class="button primary" :disabled="pending">{{ mode==='register' ? '注册社区账号' : '登录' }}</button></div>
+        <p v-if="mode==='register'" class="muted text-sm">密码至少 10 个字符，邮箱验证后才能登录社区。游戏账号启用情况以个人页面为准。</p>
+        <div><button type="submit" class="button primary" :disabled="pending">{{ mode==='register' ? (signupSent ? '重新发送验证邮件' : '发送验证邮件') : '登录' }}</button></div>
       </form>
     </section>
     <template v-else>
       <section class="panel section-card account-summary">
-        <div><strong>{{ account.user.display_name }}</strong> <span class="muted">@{{ account.user.username }}</span></div>
+        <div><strong>{{ account.user.display_name }}</strong> <span class="muted">@{{ account.user.username }}</span>
+          <p v-if="account.user.email" class="muted">{{ account.user.email }}</p>
+          <p class="muted">游戏账号：{{ account.user.game_status==='created' ? '已通过官方接口创建' : account.user.game_status==='needs_review' || account.user.game_status==='processing' ? '待管理员核对' : '未通过本网站创建' }}</p>
+        </div>
         <div class="actions"><NuxtLink class="text-link" to="/shop">{{ account.balance }} 社区积分 <Icon name="lucide:arrow-right" /></NuxtLink><button class="button quiet" :disabled="pending" @click="logout">退出登录</button></div>
       </section>
       <div class="split">
         <form class="panel section-card form-grid" @submit.prevent="profileSave"><h2>个人资料</h2><label>昵称<input v-model="profile" required minlength="2" maxlength="40"></label><div><button class="button secondary" :disabled="pending">保存昵称</button></div></form>
-        <form class="panel section-card form-grid" @submit.prevent="passwordSave"><h2>账户安全</h2><label>当前密码<input v-model="credentials.current" required maxlength="128" type="password" autocomplete="current-password"></label><label>新密码<input v-model="credentials.password" required minlength="10" maxlength="128" type="password" autocomplete="new-password"></label><div><button class="button secondary" :disabled="pending">更新密码</button></div></form>
+        <form class="panel section-card form-grid" @submit.prevent="passwordSave"><h2>账户安全</h2><p class="muted text-sm">这里仅修改社区密码，不会修改游戏密码。</p><label>当前密码<input v-model="credentials.current" required maxlength="128" type="password" autocomplete="current-password"></label><label>新密码<input v-model="credentials.password" required minlength="10" maxlength="128" type="password" autocomplete="new-password"></label><div><button class="button secondary" :disabled="pending">更新密码</button></div></form>
       </div>
       <div class="split">
         <section class="panel section-card"><div class="section-header"><h2>角色管理</h2></div>

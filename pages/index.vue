@@ -5,10 +5,10 @@ const { data: home, error } = await useFetch<{announcements:Notice[];featured:Po
 const { data: gameOnly } = await useFetch<Game>('/api/community/game', { server:true })
 const game = computed(() => home.value?.game ?? gameOnly.value)
 const metrics = computed(() => [
-  { title:'服务器状态', value:game.value?.status.state === 'online' ? '运行中' : game.value?.status.state === 'offline' ? '离线' : '未接入', icon:'lucide:activity' },
+  { title:'服务器状态', value:game.value?.status.state === 'online' ? '运行中' : game.value?.status.state === 'offline' ? '离线' : game.value?.status.state === 'connected' ? '已接入数据' : game.value?.status.state === 'unavailable' ? '读取失败' : '未接入', icon:'lucide:activity' },
   { title:'在线人数', value:game.value?.status.online ?? '—', icon:'lucide:users' },
   { title:'当前阶段', value:game.value?.status.phase || '—', icon:'lucide:flag' },
-  { title:'运行时间', value:game.value?.status.uptime || '—', icon:'lucide:timer' },
+  { title:'上报运行时间', value:game.value?.status.uptime || '—', icon:'lucide:timer' },
 ])
 </script>
 <template>
@@ -41,7 +41,7 @@ const metrics = computed(() => [
       </section>
       <section class="panel section-card"><div class="section-header"><h2><Icon name="lucide:users" /> 在线玩家</h2><NuxtLink to="/database?view=online">玩家列表 <Icon name="lucide:arrow-right" /></NuxtLink></div>
         <div v-for="player in game?.players" :key="player.name" class="list-row"><strong>{{ player.name }}</strong><span>{{ player.race }} · {{ player.level }} 级</span></div>
-        <PortalEmpty v-if="!game?.players.length" :title="game?.status.state === 'unconfigured' ? '尚未接入游戏数据' : '暂无在线玩家'" />
+        <PortalEmpty v-if="!game?.players.length" :title="game?.status.state === 'unconfigured' ? '尚未接入游戏数据' : game?.status.state === 'unavailable' ? '暂时无法读取游戏数据' : '暂无在线玩家'" />
       </section>
     </div>
     <section id="getting-started" class="panel section-card guide"><p class="kicker">START HERE</p><h2>从营地出发</h2>

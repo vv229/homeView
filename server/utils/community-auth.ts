@@ -16,7 +16,7 @@ export async function passwordMatches(password: string, hash?: string) {
   const computed = await derive(password, salt || 'community-no-user')
   return Boolean(stored && /^[0-9a-f]{128}$/.test(stored) && timingSafeEqual(computed, Buffer.from(stored, 'hex')))
 }
-export type Viewer = { id: number; username: string; display_name: string }
+export type Viewer = { id: number; username: string; display_name: string; email: string|null; game_status: string }
 function sessionHash(event: H3Event) {
   const token = getCookie(event, cookie)
   return token && /^[a-f0-9]{64}$/.test(token) ? digest(token) : undefined
@@ -25,7 +25,7 @@ const options = () => ({ httpOnly: true, sameSite: 'lax' as const, secure: proce
 export async function sessionUser(event: H3Event) {
   const hash = sessionHash(event)
   if (!hash) return null
-  return (await rows<Viewer>('SELECT u.id,u.username,u.display_name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP()', [hash]))[0] ?? null
+  return (await rows<Viewer>('SELECT u.id,u.username,u.display_name,u.email,u.game_status FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP() AND (u.email IS NULL OR u.email_verified_at IS NOT NULL)', [hash]))[0] ?? null
 }
 export async function requireUser(event: H3Event) {
   const user = await sessionUser(event)

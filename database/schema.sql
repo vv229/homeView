@@ -102,3 +102,10 @@ CREATE TABLE IF NOT EXISTS user_characters (
  UNIQUE (realm, guid),
  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS email_verifications (
+ user_id INT UNSIGNED PRIMARY KEY,
+ token_hash CHAR(64) NOT NULL UNIQUE,
+ expires_at DATETIME NOT NULL,
+ CONSTRAINT email_verify_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);

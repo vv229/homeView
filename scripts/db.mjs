@@ -23,6 +23,12 @@ try {
     const sql = await readFile(new URL('../database/' + script + '.sql', import.meta.url), 'utf8')
     for (const statement of sql.split(/;\s*(?:\r?\n|$)/).map(s => s.trim()).filter(Boolean)) await db.query(statement)
   }
+  // Additive upgrade for installations created before email registration.
+  const [columns] = await db.query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME='users'", [name])
+  const have = new Set(columns.map(row => row.COLUMN_NAME))
+  if (!have.has('email')) await db.query("ALTER TABLE users ADD email VARCHAR(254) CHARACTER SET ascii COLLATE ascii_general_ci NULL, ADD UNIQUE KEY uq_users_email (email)")
+  if (!have.has('email_verified_at')) await db.query("ALTER TABLE users ADD email_verified_at DATETIME NULL")
+  if (!have.has('game_status')) await db.query("ALTER TABLE users ADD game_status ENUM('not_created','processing','created','needs_review') NOT NULL DEFAULT 'not_created'")
   if (process.argv.includes('--demo')) {
     const username = process.env.DEMO_USERNAME
     const password = process.env.DEMO_PASSWORD

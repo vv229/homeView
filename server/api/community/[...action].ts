@@ -35,6 +35,10 @@ const posts = `SELECT p.id,p.title,p.featured,p.created_at,c.slug AS category,c.
 async function read(event: H3Event, action: string) {
   const q = getQuery(event)
   if (action === 'game') return getGameDirectory()
+  if (action === 'armory') {
+    const name = typeof q.name==='string' ? q.name.trim().slice(0,12) : ''
+    return getArmory(name,q.guid === undefined ? null : numeric(q.guid))
+  }
   if (action === 'home') {
     const [announcements, featured, game] = await Promise.all([
       rows('SELECT ' + announcementColumns + ' FROM announcements WHERE published_at<=UTC_TIMESTAMP() ORDER BY published_at DESC,id DESC LIMIT 4'),
@@ -100,25 +104,21 @@ async function read(event: H3Event, action: string) {
 }
 async function write(event: H3Event, action: string) {
   const b = await payload(event)
-  if (action === 'login' || action === 'register') {
-    const username = field(b.username,3,32,'账号').toLowerCase()
-    if (!/^[a-z0-9_]{3,32}$/.test(username)) fail(400,'账号仅支持字母、数字和下划线。')
-    const password = field(b.password,action === 'register' ? 10 : 1,128,'密码',false)
-    await authLimit(event, action, action === 'register' ? 8 : 25)
-    if (action === 'register') {
-      const hash = await passwordHash(password)
-      const id = await transaction(async (db) => {
-        const user = await change('INSERT IGNORE INTO users (username,display_name,password_hash) VALUES (?,?,?)',[username,username,hash],db)
-        if (!user.affectedRows) fail(409,'此账号无法使用，请换一个。')
-        await change('INSERT INTO points_accounts (user_id) VALUES (?)',[user.insertId],db)
-        return user.insertId
-      })
-      await startSession(event,id)
-    } else {
-      const [user] = await rows<{ id:number; password_hash:string }>('SELECT id,password_hash FROM users WHERE username=?',[username])
-      if (!await passwordMatches(password,user?.password_hash) || !user) fail(401,'账号或密码不正确。')
-      await startSession(event,user.id)
-    }
+  if (action === 'register') {
+    const username = field(b.username,3,32,'用户名').toLowerCase()
+    if (!/^[a-z0-9_]{3,32}$/.test(username)) fail(400,'用户名仅支持字母、数字和下划线。')
+    return startRegistration(event,normalizeEmail(field(b.email,3,254,'邮箱')),username,field(b.password,10,128,'密码',false))
+  }
+  if (action === 'verify-email') return confirmRegistration(event,field(b.token,64,64,'验证码',false),field(b.password,1,128,'密码',false))
+  if (action === 'login') {
+    const identifier = field(b.identifier ?? b.username,3,254,'邮箱或用户名').toLowerCase()
+    const password = field(b.password,1,128,'密码',false)
+    await authLimit(event,'login',25)
+    const column = identifier.includes('@') ? 'email' : 'username'
+    const [user] = await rows<{id:number; password_hash:string; email:string|null; email_verified_at:Date|null}>('SELECT id,password_hash,email,email_verified_at FROM users WHERE ' + column + '=?',[identifier])
+    if (!await passwordMatches(password,user?.password_hash) || !user) fail(401,'邮箱、用户名或密码不正确。')
+    if (user.email && !user.email_verified_at) fail(403,'请先点击验证邮件中的链接完成注册。')
+    await startSession(event,user.id)
     return { ok:true }
   }
   if (action === 'logout') { await endSession(event); return { ok:true } }

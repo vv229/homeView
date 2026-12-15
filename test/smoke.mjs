@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
+import {readFile} from 'node:fs/promises'
 
 const base = new URL(process.env.TEST_BASE_URL ?? 'http://localhost:3000')
 assert(['localhost','127.0.0.1','[::1]'].includes(base.hostname), 'Use a disposable local database only.')
 assert(process.env.DEMO_USERNAME && process.env.DEMO_PASSWORD, 'Initialize the test data with --demo first.')
+assert(process.env.TEST_MAIL_FILE && process.env.TEST_SOAP_FILE,'Start the disposable SMTP and SOAP fixtures first.')
 const clients = { anonymous:'', demo:'', user:'' }
 async function request(path, { as='anonymous', body, expected=200, html=false } = {}) {
   const headers = {}
@@ -23,8 +25,19 @@ for (const [path, title] of [['/','重返艾泽拉斯'],['/announcements','公�
 }
 for (const path of ['/news','/about','/pricing','/contact']) await request(path,{expected:404,html:true})
 const game = await api('game')
-assert.equal(game.status.state,'unconfigured')
-assert.equal(game.status.online,null)
+if(process.env.AC_READ_ENABLED==='true') {
+  assert.equal(game.status.state,'connected')
+  assert(game.status.online>=1)
+  assert(game.players.some(p=>p.name==='FixtureHero'))
+  const armory=await api('armory?name=Fixture')
+  assert(armory.items.some(p=>p.name==='FixtureHero'))
+  const detail=await api('armory?guid=17')
+  assert.equal(detail.profile.name,'FixtureHero')
+  assert.equal(detail.equipment[0].name,'Fixture Blade')
+} else {
+  assert.equal(game.status.state,'unconfigured')
+  assert.equal(game.status.online,null)
+}
 const home = await api('home')
 assert(home.announcements.length && home.featured.length)
 const notices = await api('announcements?category=dev')
@@ -51,10 +64,31 @@ assert.equal(after.balance,200 - product.cost)
 assert.equal(after.products.find(p => p.id === product.id).stock,product.stock - 1)
 assert.equal(after.orders.length,1)
 assert((await api('account',{as:'demo'})).records.some(record => record.delta === -product.cost))
-const username = 'test_' + randomBytes(6).toString('hex')
-const password = randomUUID(), nextPassword = randomUUID()
-await api('register',{as:'user',body:{username,password}})
-await api('register',{as:'user',body:{username,password},expected:409})
+const nickname = 'test_' + randomBytes(4).toString('hex')
+const username = nickname, email=nickname+'@example.test'
+const password = randomBytes(7).toString('hex'), nextPassword = randomUUID()
+const signup = {username,email,password}
+await api('register',{body:signup})
+await api('login',{body:{identifier:username,password},expected:403})
+await api('register',{body:{...signup,username:username+'n'},expected:409})
+await api('register',{body:{...signup,email:'alternate@example.test'},expected:409})
+async function lastToken() {
+  const raw=JSON.parse((await readFile(process.env.TEST_MAIL_FILE,'utf8')).trim().split('\n').at(-1))
+  const index=raw.indexOf('\n\n')
+  const header=raw.slice(0,index), body=raw.slice(index+2)
+  const plain=/content-transfer-encoding:\s*base64/i.test(header)
+    ? Buffer.from(body,'base64').toString('utf8') : body.replace(/=\r?\n/g,'').replace(/=3D/gi,'=')
+  return plain.match(/#verify=([a-f0-9]{64})/)?.[1]
+}
+const token=await lastToken()
+assert(token)
+await api('verify-email',{body:{token,password:'WrongPassword1'},expected:400})
+const verification=await api('verify-email',{as:'user',body:{token,password}})
+assert.equal(verification.gameStatus,'created')
+await api('verify-email',{body:{token,password},expected:400})
+assert.deepEqual((await readFile(process.env.TEST_SOAP_FILE,'utf8')).trim().split('\n'),[username])
+await api('login',{as:'user',body:{identifier:email.toUpperCase(),password}})
+await api('login',{as:'user',body:{identifier:username,password}})
 await api('redeem',{as:'user',body:{id:product.id,requestKey:randomUUID()},expected:409})
 await api('profile',{as:'user',body:{displayName:'验证昵称'}})
 const title = '社区测试主题 ' + username
@@ -70,4 +104,13 @@ await api('login',{as:'user',body:{username,password},expected:401})
 await api('login',{as:'user',body:{username,password:nextPassword}})
 await api('logout',{as:'user',body:{}})
 assert.equal((await api('account',{as:'user'})).user,null)
-console.log('PASS: SSR routes, announcement filters, forum writes, account security, stock and balance, concurrent idempotency.')
+const collision='conflict_'+randomBytes(3).toString('hex')
+const otherPassword=randomBytes(7).toString('hex')
+await api('register',{body:{username:collision,email:collision+'@example.test',password:otherPassword}})
+const collisionToken=await lastToken()
+const rejected=await api('verify-email',{as:'user',body:{token:collisionToken,password:otherPassword}})
+assert.equal(rejected.gameStatus,'needs_review')
+assert.equal((await api('account',{as:'user'})).user.game_status,'needs_review')
+await api('verify-email',{body:{token:collisionToken,password:otherPassword},expected:400})
+assert.deepEqual((await readFile(process.env.TEST_SOAP_FILE,'utf8')).trim().split('\n'),[username,collision])
+console.log('PASS: SSR, verified registrations, both login identifiers, fixture SMTP/SOAP, forum, armory, and concurrent redemption.')
