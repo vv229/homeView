@@ -110,7 +110,12 @@ onBeforeUnmount(()=>{
         <div v-if="item.classes.length">职业：{{ item.classes.join('、') }}</div>
         <div v-if="item.requiredLevel">需要等级 {{ item.requiredLevel }}</div>
         <div v-if="item.scaling" class="tt-muted">属性随角色等级变化，实际数值以游戏内为准。</div>
-        <div v-for="(effect,i) in item.effects" :key="i" class="tt-effect">{{ effect.label }}：法术 #{{ effect.id }}</div>
+        <div v-for="(stat,i) in item.equipment" :key="'equipment-'+i" class="tt-effect">
+          装备：{{ stat.label }}{{ stat.value && stat.value<0 ? '降低' : '提高' }}<template v-if="stat.value">{{ Math.abs(stat.value) }}<small v-if="stat.level" class="tt-muted">（按 {{ stat.level }} 级计算）</small></template><template v-else>（随角色等级变化）</template>
+        </div>
+        <div v-for="(effect,i) in item.effects" :key="'spell-'+i" class="tt-effect">
+          {{ effect.label }}：{{ effect.text || ('法术 #'+effect.id) }}<template v-if="effect.cooldown">（{{ effect.cooldown }}冷却）</template>
+        </div>
         <div v-if="item.description" class="tt-flavor">“{{ item.description }}”</div>
         <div class="tt-muted">物品 #{{ item.itemId }}<template v-if="product.game_item_count>1"> · 每份 {{ product.game_item_count }} 件</template></div>
       </template>
@@ -127,5 +132,5 @@ onBeforeUnmount(()=>{
 </template>
 <style scoped>
 .wow-tt{z-index:1000;position:fixed;width:320px;max-width:calc(100vw - 16px);overflow:auto;box-sizing:border-box;overscroll-behavior:contain;padding:12px 14px;border:1px solid #a69b65;border-radius:7px;color:#f7f6ff;line-height:1.45;font-size:.88rem;background:linear-gradient(155deg,#101730,#080b1c 62%);box-shadow:inset 0 0 0 2px #182039,0 8px 28px #000a;overflow-wrap:anywhere}
-.wow-tt:focus{outline:1px solid #d8c68e}.tt-title{display:block;font-size:1.05rem;padding-right:20px;margin-bottom:3px}.tt-split{display:flex;justify-content:space-between;gap:10px}.tt-level,.tt-flavor{color:#ffe293}.tt-effect{color:#86f486}.tt-muted{color:#bcbbce;font-size:.8rem;margin-top:4px}.tt-close{position:absolute;right:6px;top:4px;width:28px;height:28px;color:#fff;border-radius:4px;background:#29334f}
+.wow-tt:focus{outline:1px solid #d8c68e}.tt-title{display:block;font-size:1.05rem;padding-right:20px;margin-bottom:3px}.tt-split{display:flex;justify-content:space-between;gap:10px}.tt-level,.tt-flavor{color:#ffe293}.tt-effect{color:#86f486;white-space:pre-line}.tt-muted{color:#bcbbce;font-size:.8rem;margin-top:4px}.tt-close{position:absolute;right:6px;top:4px;width:28px;height:28px;color:#fff;border-radius:4px;background:#29334f}
 </style>

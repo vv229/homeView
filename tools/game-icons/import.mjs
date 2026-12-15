@@ -80,7 +80,7 @@ function encodeIcon(data) {
     return PNG.sync.write(png)
   }catch{return null}
 }
-export async function importGameIcons(client,output) {
+export async function withGameArchiveLookup(client,visit) {
   const records=await archiveList(client),sources=[],chains=[]
   try{
     for(const record of records){
@@ -105,16 +105,23 @@ export async function importGameIcons(client,output) {
         }catch{ if(base?.isOpen) base.close() }
       }
     }
+    // Use the same precedence for all local assets; build the list once.
+    const archives=[...sources.filter(s=>s.flag).map(s=>s.archive),...chains,...sources.filter(s=>!s.flag).map(s=>s.archive)]
     function tryAsset(name,max,accept) {
-      // A raw full-file overlay should win over the base archive. If all direct
-      // patches fail, try reconstructed streams before lower-level raw archives.
-      for(const archive of [...sources.filter(s=>s.flag).map(s=>s.archive), ...chains, ...sources.filter(s=>!s.flag).map(s=>s.archive)]){
+      for(const archive of archives) {
         const data=readFromArchive(archive,name,max)
         if(!data) continue
         try{const value=accept(data); if(value) return value}catch{ /* try next local archive */ }
       }
       return null
     }
+    return await visit(tryAsset)
+  }finally{
+    for(const archive of [...chains,...sources.map(x=>x.archive)]) if(archive.isOpen) archive.close()
+  }
+}
+export async function importGameIcons(client,output) {
+  return withGameArchiveLookup(client,async tryAsset=>{
     const icons=tryAsset(DBC,MAX_DBC,data=>parseItemDisplayIcons(data))
     if(!icons?.size) throw Error('未找到可读取的 3.3.5a ItemDisplayInfo.dbc；请确认客户端含完整 Data 与语言包')
     await mkdir(output,{recursive:true})
@@ -140,10 +147,9 @@ export async function importGameIcons(client,output) {
       catch(error){if(error.code==='EEXIST')kept++;else throw error}
     }
     return {displays:icons.size,written,reused,missing,kept}
-  }finally{
-    for(const archive of [...chains,...sources.map(x=>x.archive)]) if(archive.isOpen) archive.close()
-  }
+  })
 }
+
 async function main(){
   const input=process.argv[2] || 'D:/Game/wow335'
   const client=await realpath(input).catch(()=>{throw Error('找不到客户端目录：'+input)})
