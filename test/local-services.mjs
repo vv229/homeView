@@ -36,8 +36,19 @@ const soap=http.createServer(async (req,res)=>{
   const chunks=[]
   for await(const chunk of req) chunks.push(chunk)
   const body=Buffer.concat(chunks).toString('utf8')
+  const mail=body.match(/<command>send items ([A-Za-z]{2,12}) "Community Order #(\d+)" "Your community points exchange\." ([0-9: ]+)<\/command>/)
+  const authorized=req.method==='POST' && req.headers.authorization==='Basic '+Buffer.from('fixture:fixture-only').toString('base64')
+  if(mail && authorized && process.env.TEST_DELIVERY_FILE) {
+    appendFileSync(process.env.TEST_DELIVERY_FILE,JSON.stringify({name:mail[1],order:Number(mail[2]),parcel:mail[3]})+'\n',{mode:0o600})
+    res.setHeader('Content-Type','text/xml')
+    if(mail[1]==='Reviewhero') {
+      res.writeHead(500)
+      res.end('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault>simulated unclear delivery</s:Fault></s:Body></s:Envelope>')
+    } else res.end('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><ac:executeCommandResponse xmlns:ac="urn:AC"><result>Mail sent</result></ac:executeCommandResponse></s:Body></s:Envelope>')
+    return
+  }
   const match=body.match(/<command>account create ([a-z0-9_]{3,16}) [A-Za-z0-9!@#%_+.\-]{10,16}<\/command>/)
-  if(req.method!=='POST' || !match || req.headers.authorization!=='Basic '+Buffer.from('fixture:fixture-only').toString('base64')){
+  if(!authorized || !match){
     res.writeHead(403);res.end();return
   }
   appendFileSync(soapFile,match[1]+'\n',{mode:0o600})

@@ -1,0 +1,112 @@
+import { change, rows, transaction, type Db } from '../../utils/community-db'
+import { requireUser } from '../../utils/community-auth'
+
+function error(statusCode:number,message:string):never { throw createError({statusCode,data:{message}}) }
+function integer(value:unknown,min:number,max:number) {
+  if (typeof value!=='number' || !Number.isInteger(value) || value<min || value>max) error(400,'请输入范围内的整数。')
+  return value
+}
+function text(value:unknown,max:number) {
+  if(typeof value!=='string' || !value.trim() || value.trim().length>max) error(400,'请填写有效文本。')
+  return value.trim()
+}
+function flag(value:unknown) {
+  if(typeof value!=='boolean') error(400,'请选择有效状态。')
+  return value
+}
+function audit(db:Db,admin:number,action:string,target:number,detail:object) {
+  return change('INSERT INTO sysadmin_audit (admin_id,action,target_id,detail) VALUES (?,?,?,?)',[admin,action,target,JSON.stringify(detail)],db)
+}
+
+export default defineEventHandler(async event=>{
+  setResponseHeader(event,'Cache-Control','private, no-store')
+  const admin=await requireUser(event)
+  if (!(await rows('SELECT slot FROM sysadmin_role WHERE slot=1 AND user_id=?',[admin.id])).length) error(403,'仅 SysAdmin 可访问。')
+  const action=getRouterParam(event,'action')
+  if(event.method==='GET') {
+    if(action==='overview') {
+      const q=String(getQuery(event).search ?? '').trim().slice(0,50)
+      const filter='%'+q.replace(/[=%_]/g,c=>'='+c)+'%'
+      const [users,posts,products,orders]=await Promise.all([
+        rows(`SELECT u.id,u.username,u.display_name,u.email_verified_at IS NOT NULL AS verified,u.game_status,u.game_account_id,
+          COALESCE(p.balance,0) AS balance FROM users u LEFT JOIN points_accounts p ON p.user_id=u.id
+          WHERE u.username LIKE ? ESCAPE '=' OR u.display_name LIKE ? ESCAPE '=' ORDER BY u.id DESC LIMIT 100`,[filter,filter]),
+        rows(`SELECT p.id,p.title,COALESCE(u.display_name,'社区运营') AS author,
+          h.post_id IS NOT NULL AS hidden FROM forum_posts p LEFT JOIN forum_hidden_posts h ON h.post_id=p.id
+          LEFT JOIN users u ON u.id=p.user_id ORDER BY p.id DESC LIMIT 100`),
+        rows('SELECT id,sku,name,description,cost,stock,active,game_item_id,game_item_count FROM shop_products ORDER BY id DESC LIMIT 100'),
+        rows('SELECT id,user_id,character_name,total_cost,state,created_at FROM shop_checkout_orders ORDER BY id DESC LIMIT 100'),
+      ])
+      return {users,posts,products,orders}
+    }
+    error(404,'后台页面不存在。')
+  }
+  if(event.method!=='POST') error(405,'请求方法不支持。')
+  if(!/^application\/json(?:\s*;|$)/i.test(getHeader(event,'content-type') ?? '')) error(415,'仅支持 JSON。')
+  const origin=getHeader(event,'origin')
+  if(getHeader(event,'sec-fetch-site')==='cross-site' || (origin && origin!==getRequestURL(event).origin)) error(403,'不接受跨站请求。')
+  const len=Number(getHeader(event,'content-length'))
+  if(!Number.isInteger(len) || len<2 || len>8192) error(400,'请求大小不正确。')
+  const input=await readBody<unknown>(event)
+  if(!input || typeof input!=='object' || Array.isArray(input)) error(400,'请求格式不正确。')
+  const b=input as Record<string,unknown>
+  return transaction(async db=>{
+    if (!(await rows('SELECT slot FROM sysadmin_role WHERE slot=1 AND user_id=? FOR UPDATE',[admin.id],db)).length) error(403,'仅 SysAdmin 可访问。')
+    if(action==='points') {
+      const user=integer(b.userId,1,4294967295),delta=integer(b.delta,-1000000,1000000),reason=text(b.reason,150)
+      if(!delta) error(400,'积分调整量不能为零。')
+      const key=text(b.requestKey,36)
+      if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(key)) error(400,'积分调整请求编号无效。')
+      const [previous]=await rows<{user_id:number;delta:number;reason:string}>('SELECT user_id,delta,reason FROM sysadmin_points_keys WHERE admin_id=? AND request_key=?',[admin.id,key],db)
+      if(previous) {
+        if(previous.user_id!==user || previous.delta!==delta || previous.reason!==reason) error(409,'此次调整的内容已修改，请重新选择账号后提交。')
+        return {ok:true}
+      }
+      const [holder]=await rows('SELECT id FROM users WHERE id=? AND email_verified_at IS NOT NULL',[user],db)
+      if(!holder) error(404,'未找到已验证的账号。')
+      const [p]=await rows<{balance:number}>('SELECT balance FROM points_accounts WHERE user_id=? FOR UPDATE',[user],db)
+      if(!p) error(404,'积分账号不存在。')
+      const balance=p.balance+delta
+      if(balance<0 || balance>4294967295) error(409,'积分余额超出有效范围。')
+      await change('UPDATE points_accounts SET balance=? WHERE user_id=?',[balance,user],db)
+      await change('INSERT INTO points_records (user_id,delta,reason) VALUES (?,?,?)',[user,delta,'管理员：'+reason],db)
+      await change('INSERT INTO sysadmin_points_keys (admin_id,request_key,user_id,delta,reason) VALUES (?,?,?,?,?)',[admin.id,key,user,delta,reason],db)
+      await audit(db,admin.id,'points',user,{delta,reason,balance})
+    } else if(action==='post') {
+      const id=integer(b.id,1,4294967295),hidden=flag(b.hidden),reason=text(b.reason,150)
+      if(!(await rows('SELECT id FROM forum_posts WHERE id=? FOR UPDATE',[id],db)).length) error(404,'帖子不存在。')
+      if(hidden) await change('INSERT IGNORE INTO forum_hidden_posts (post_id,admin_id) VALUES (?,?)',[id,admin.id],db)
+      else await change('DELETE FROM forum_hidden_posts WHERE post_id=?',[id],db)
+      await audit(db,admin.id,hidden?'forum_hide':'forum_restore',id,{reason})
+    } else if(action==='product') {
+      const sku=text(b.sku,50),name=text(b.name,100),desc=text(b.description,240)
+      if(!/^[a-zA-Z0-9_-]+$/.test(sku)) error(400,'SKU 仅允许字母、数字、下划线或连字符。')
+      const cost=integer(b.cost,1,100000000),stock=integer(b.stock,0,100000000)
+      const active=Number(flag(b.active)),item=integer(b.game_item_id,1,4294967295),count=integer(b.game_item_count,1,1000)
+      const values=[sku,name,desc,cost,stock,active,item,count]
+      const id=b.id===null || b.id===undefined ? null : integer(b.id,1,4294967295)
+      let target:number
+      try {
+        if(id!==null) {
+          if(!(await rows('SELECT id FROM shop_products WHERE id=? FOR UPDATE',[id],db)).length) error(404,'商品不存在。')
+          await change('UPDATE shop_products SET sku=?,name=?,description=?,cost=?,stock=?,active=?,game_item_id=?,game_item_count=? WHERE id=?',[...values,id],db)
+          target=id
+        } else {
+          target=(await change('INSERT INTO shop_products (sku,name,description,cost,stock,active,game_item_id,game_item_count) VALUES (?,?,?,?,?,?,?,?)',values,db)).insertId
+        }
+      } catch(e) {
+        if((e as {code?:string}).code==='ER_DUP_ENTRY') error(409,'SKU 已存在。')
+        throw e
+      }
+      await audit(db,admin.id,id===null?'product_create':'product_update',target,{sku,cost,stock,active,item,count})
+    } else if(action==='product-active') {
+      const id=integer(b.id,1,4294967295),active=Number(flag(b.active))
+      const [p]=await rows<{game_item_id:number|null}>('SELECT game_item_id FROM shop_products WHERE id=? FOR UPDATE',[id],db)
+      if(!p) error(404,'商品不存在。')
+      if(active && !p.game_item_id) error(409,'该商品未配置游戏物品。')
+      await change('UPDATE shop_products SET active=? WHERE id=?',[active,id],db)
+      await audit(db,admin.id,active?'product_enable':'product_disable',id,{})
+    } else error(404,'后台请求不存在。')
+    return {ok:true}
+  })
+})

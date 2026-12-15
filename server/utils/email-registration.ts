@@ -1,4 +1,8 @@
-import type { H3Event } from 'h3'
+import {createError,type H3Event} from 'h3'
+import {authLimit,passwordHash,passwordMatches,startSession} from './community-auth'
+import {change,rows,transaction} from './community-db'
+import {completeInitialGameProvision,gameProvisionConfigured,gameProvisionEnabled,validGamePassword} from './ac-provision'
+import {sendVerification,verificationMailConfig} from './verification-mail'
 import { createHash, randomBytes } from 'node:crypto'
 
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -63,12 +67,9 @@ export async function confirmRegistration(event:H3Event, token:string, password:
     await change('INSERT INTO points_accounts (user_id) VALUES (?)',[u.id],db)
     return u
   })
-  let gameStatus = 'not_created'
-  if (game) {
-    // Never retry an ambiguous response automatically or adopt a same-name game account.
-    gameStatus = await createGameAccount(user.username,password) ? 'created' : 'needs_review'
-    await change('UPDATE users SET game_status=? WHERE id=?',[gameStatus,user.id])
-  }
+  const provision = game
+    ? await completeInitialGameProvision(user,password)
+    : {ok:true,gameStatus:'not_created',autoRetryPending:false}
   await startSession(event,user.id)
-  return { ok:true, gameStatus }
+  return provision
 }

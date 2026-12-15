@@ -5,6 +5,11 @@ const route = useRoute()
 const category = computed(() => typeof route.query.category === 'string' && announcementLabels[route.query.category] ? route.query.category : '')
 const query = computed(() => ({ category:category.value, page:route.query.page || 1 }))
 const { data, error, status } = await useFetch<Paged<Notice>>('/api/community/announcements', { query })
+usePortalLiveRefresh(async signal=>{
+  const at=route.fullPath
+  const updated=await $fetch<Paged<Notice>>('/api/community/announcements',{query:query.value,signal})
+  if(route.fullPath===at) data.value=updated
+})
 </script>
 <template>
   <div class="frame page">

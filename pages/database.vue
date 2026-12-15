@@ -12,7 +12,24 @@ const view = computed(() => tabs.find(tab => tab.id === route.query.view) ?? tab
 const { data:game, error } = await useFetch<Game>('/api/community/game')
 const search=ref(typeof route.query.name==='string' ? route.query.name : '')
 const armoryQuery = computed(() => ({name:view.value.id==='armory' ? route.query.name : undefined,guid:view.value.id==='armory' ? route.query.guid : undefined}))
-const {data:armory,error:armoryError}=await useFetch<{configured:boolean;items:Hero[]; profile:Hero|null; equipment:{slot:number;itemId:number;name:string;level:number}[]}>('/api/community/armory',{query:armoryQuery})
+type ArmoryData = {configured:boolean;items:Hero[];profile:Hero|null;equipment:{slot:number;itemId:number;name:string;level:number}[]}
+const {data:armory,error:armoryError}=await useFetch<ArmoryData>('/api/community/armory',{query:armoryQuery})
+usePortalLiveRefresh(async signal => {
+  if (view.value.id==='armory') {
+    const query=armoryQuery.value, path=route.fullPath
+    const next=await $fetch<ArmoryData>('/api/community/armory',{query,signal})
+    if (!signal.aborted && route.fullPath===path) {
+      armory.value=next
+      armoryError.value=null
+    }
+  } else if (view.value.id==='online') {
+    const next=await $fetch<Game>('/api/community/game',{signal})
+    if (!signal.aborted) {
+      game.value=next
+      error.value=null
+    }
+  }
+})
 const searchArmory=() => navigateTo({query:{view:'armory',name:search.value.trim() || undefined}})
 const link = computed(() => view.value.id === 'map' ? game.value?.links.map : view.value.id === 'dkp' ? game.value?.links.dkp : null)
 </script>

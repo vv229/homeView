@@ -15,6 +15,38 @@ onMounted(() => {
 const profile = ref('')
 const credentials = reactive({ current:'',password:'' })
 const gameCredentials = reactive({current:'',gamePassword:''})
+const autoRetryPending = ref(false)
+type ProvisionResult = {ok:boolean;gameStatus:string;autoRetryPending?:boolean}
+async function refreshRetryState(signal?:AbortSignal) {
+  const id=account.value?.user?.id
+  if (!id || account.value?.user?.game_status==='created') {
+    autoRetryPending.value=false
+    return
+  }
+  const result=await $fetch<{pending:boolean}>('/api/game-provision-status',{signal})
+  if (!signal?.aborted && account.value?.user?.id===id) autoRetryPending.value=result.pending
+}
+watch(()=>account.value?.user?.id,()=>{
+  autoRetryPending.value=false
+  if(import.meta.client) void refreshRetryState().catch(()=>{})
+},{immediate:true})
+usePortalLiveRefresh(async signal=>{
+  const id=account.value?.user?.id
+  if (!id || pending.value) return
+  const wasWaiting=autoRetryPending.value
+  const next=await $fetch<Account>('/api/community/account',{signal})
+  if (signal.aborted || pending.value || id!==account.value?.user?.id) return
+  account.value=next
+  await refreshRetryState(signal)
+  if (signal.aborted || !wasWaiting || autoRetryPending.value) return
+  if (next.user?.game_status==='created') {
+    message.value=''
+    feedback.value='自动重试成功，游戏账号已通过 AzerothCore 创建。'
+  } else if (next.user?.game_status!=='processing') {
+    feedback.value=''
+  }
+})
+
 const removal = ref<number | null>(null)
 watch(() => account.value?.user?.display_name, value => { profile.value = value ?? '' }, {immediate:true})
 watch(mode, () => { message.value=''; form.password=''; signupSent.value=false })
@@ -36,19 +68,23 @@ function authenticate() {
   })
 }
 function verify() {
-  return submit<{ok:boolean;gameStatus:string}>('verify-email',{token:verifyToken.value,password:form.password},async result => {
+  return submit<ProvisionResult>('verify-email',{token:verifyToken.value,password:form.password},async result => {
     verifyToken.value=''; form.password=''
     await navigateTo('/account',{replace:true})
     await refresh()
+    autoRetryPending.value=!!result.autoRetryPending
     feedback.value=result.gameStatus==='created' ? '邮箱已确认，社区账号和同名游戏账号均已创建。'
+      : result.autoRetryPending ? '邮箱已确认。游戏服务器未接收请求，网站将短暂自动重试。'
       : result.gameStatus==='needs_review' ? '邮箱已确认。游戏账号未能确认创建，请联系管理员核对，不会覆盖同名账号。' : '邮箱已确认，社区账号已启用。'
   })
 }
 function provisionGame() {
-  return submit<{ok:boolean;gameStatus:string}>('provision-game',gameCredentials,async result => {
+  return submit<ProvisionResult>('provision-game',gameCredentials,async result => {
     gameCredentials.current='';gameCredentials.gamePassword=''
     await refresh()
-    if (result.gameStatus==='created') feedback.value='已通过 AzerothCore 创建游戏账号，可使用用户名和刚才设置的游戏密码登录。'
+    autoRetryPending.value=!!result.autoRetryPending
+    if (result.autoRetryPending) feedback.value='游戏服务器未接收请求，网站最多自动重试两次，无需重复提交。'
+    else if (result.gameStatus==='created') feedback.value='已通过 AzerothCore 创建游戏账号，可使用用户名和刚才设置的游戏密码登录。'
     else message.value='AzerothCore 未确认建号。请检查 SOAP 连接、服务账号权限或游戏账号是否已存在；网站不会接管或覆盖已有账号。'
   })
 }
@@ -94,13 +130,14 @@ function unlink() {
       <section class="panel section-card account-summary">
         <div><strong>{{ account.user.display_name }}</strong> <span class="muted">@{{ account.user.username }}</span>
           <p v-if="account.user.email" class="muted">{{ account.user.email }}</p>
-          <p class="muted">游戏账号：{{ account.user.game_status==='created' ? '已通过官方接口创建' : account.user.game_status==='needs_review' || account.user.game_status==='processing' ? '待管理员核对' : '未通过本网站创建' }}</p>
+          <p class="muted">游戏账号：{{ account.user.game_status==='created' ? '已通过官方接口创建' : autoRetryPending ? '等待自动重试' : account.user.game_status==='needs_review' || account.user.game_status==='processing' ? '待管理员核对' : '未通过本网站创建' }}</p>
         </div>
         <div class="actions"><NuxtLink class="text-link" to="/shop">{{ account.balance }} 社区积分 <Icon name="lucide:arrow-right" /></NuxtLink><button class="button quiet" :disabled="pending" @click="logout">退出登录</button></div>
       </section>
       <section v-if="account.user.email && account.user.game_status!=='created'" class="panel section-card">
         <div class="section-header"><h2>补建同名游戏账号</h2></div>
         <p v-if="!account.gameProvisioningConfigured" class="muted">社区邮箱已验证。请管理员先配置本机 AzerothCore SOAP；无需再次注册。</p>
+        <p v-else-if="autoRetryPending" class="muted">网站每隔 15 秒重试一次，最多两次。请勿重复提交；超时或服务重启后需重新输入密码。</p>
         <p v-else-if="account.user.game_status==='processing'" class="muted">建号请求正在处理或结果未确认，请刷新后查看，勿重复提交。</p>
         <form v-else class="form-grid" @submit.prevent="provisionGame">
           <p class="muted">只通过官方接口建号，不修改同名账号。若此前建号状态不明，建议先让管理员核对。</p>

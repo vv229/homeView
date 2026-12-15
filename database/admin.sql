@@ -1,0 +1,31 @@
+CREATE TABLE IF NOT EXISTS sysadmin_role (
+ slot TINYINT UNSIGNED PRIMARY KEY CHECK (slot=1),
+ user_id INT UNSIGNED NOT NULL UNIQUE,
+ FOREIGN KEY (user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS forum_hidden_posts (
+ post_id INT UNSIGNED PRIMARY KEY,
+ admin_id INT UNSIGNED NOT NULL,
+ hidden_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY (post_id) REFERENCES forum_posts(id),
+ FOREIGN KEY (admin_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS sysadmin_audit (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ admin_id INT UNSIGNED NOT NULL,
+ action VARCHAR(40) NOT NULL,
+ target_id INT UNSIGNED NOT NULL,
+ detail JSON NOT NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY (admin_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS sysadmin_points_keys (
+ admin_id INT UNSIGNED NOT NULL,
+ request_key CHAR(36) NOT NULL,
+ user_id INT UNSIGNED NOT NULL,
+ delta INT NOT NULL,
+ reason VARCHAR(150) NOT NULL,
+ PRIMARY KEY (admin_id,request_key),
+ FOREIGN KEY (admin_id) REFERENCES users(id),
+ FOREIGN KEY (user_id) REFERENCES users(id)
+);

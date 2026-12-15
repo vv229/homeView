@@ -1,9 +1,23 @@
 <script setup lang="ts">
 import { announcementLabels, shortDate, type Notice, type Post, type Game } from '~/shared/community'
 useSeoMeta({ title:'首页', description:'AzerothCore 玩家社区。浏览公告、攻略、游戏数据及积分商店。' })
-const { data: home, error } = await useFetch<{announcements:Notice[];featured:Post[];game:Game}>('/api/community/home')
+type HomeData = {announcements:Notice[];featured:Post[];game:Game}
+const { data: home, error } = await useFetch<HomeData>('/api/community/home')
 const { data: gameOnly } = await useFetch<Game>('/api/community/game', { server:true })
-const game = computed(() => home.value?.game ?? gameOnly.value)
+const game = computed(() => gameOnly.value ?? home.value?.game)
+usePortalLiveRefresh(async signal => {
+  try {
+    const next = await $fetch<HomeData>('/api/community/home',{signal})
+    if (signal.aborted) return
+    home.value = next
+    gameOnly.value = next.game
+    error.value = null
+  } catch {
+    if (signal.aborted) return
+    const next = await $fetch<Game>('/api/community/game',{signal})
+    if (!signal.aborted) gameOnly.value = next
+  }
+})
 const metrics = computed(() => [
   { title:'服务器状态', value:game.value?.status.state === 'online' ? '运行中' : game.value?.status.state === 'offline' ? '离线' : game.value?.status.state === 'connected' ? '已接入数据' : game.value?.status.state === 'unavailable' ? '读取失败' : '未接入', icon:'lucide:activity' },
   { title:'在线人数', value:game.value?.status.online ?? '—', icon:'lucide:users' },

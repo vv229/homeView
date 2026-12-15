@@ -1,0 +1,83 @@
+import mysql, {type Pool,type RowDataPacket} from 'mysql2/promise'
+import { change, rows } from './community-db'
+
+let pool:Pool|undefined
+function shopGamePool() {
+  if(process.env.AC_READ_ENABLED!=='true') throw createError({statusCode:503,data:{message:'尚未配置游戏数据库的只读连接。'}})
+  const host=process.env.AC_DB_HOST || '127.0.0.1'
+  if(!['127.0.0.1','localhost','::1'].includes(host) || !process.env.AC_DB_USER || !process.env.AC_DB_PASSWORD) {
+    throw createError({statusCode:503,data:{message:'需要本机的游戏数据库只读凭据。'}})
+  }
+  pool??=mysql.createPool({host,port:Number(process.env.AC_DB_PORT || 3306),user:process.env.AC_DB_USER,password:process.env.AC_DB_PASSWORD,allowPublicKeyRetrieval:true,
+    connectionLimit:3,queueLimit:12,connectTimeout:2000,timezone:'Z'})
+  return pool
+}
+type GameAccount=RowDataPacket & {id:number;username:string;joined:number}
+type LinkedUser={id:number;username:string;game_status:string;game_account_id:number|null;game_account_joined:number|null;verifiedUnix:number|null}
+async function selectGame<T extends RowDataPacket>(sql:string, params:(number|string)[]) {
+  try {
+    return (await shopGamePool().execute<T[]>(sql,params))[0]
+  } catch(error) {
+    if(typeof error==='object' && error && 'statusCode' in error) throw error
+    throw createError({statusCode:503,data:{message:'无法读取游戏角色或物品。请检查只读账号和商店扩展 SELECT 授权。'}})
+  }
+}
+async function getGameAccount(username:string) {
+  return (await selectGame<GameAccount>('SELECT id,username,UNIX_TIMESTAMP(joindate) AS joined FROM acore_auth.account WHERE username=?',[username.toUpperCase()]))[0]
+}
+export async function readStoreIdentity(id:number) {
+  return (await rows<LinkedUser>(`SELECT id,username,game_status,game_account_id,game_account_joined,CASE WHEN email_verified_at IS NOT NULL THEN UNIX_TIMESTAMP(COALESCE(game_confirmed_at,email_verified_at)) ELSE NULL END AS verifiedUnix
+    FROM users WHERE id=?`,[id]))[0]
+}
+async function recordIdentity(id:number,username:string,game:GameAccount) {
+  if(!Number.isSafeInteger(game.id) || game.id<1 || !Number.isSafeInteger(Number(game.joined)) || Number(game.joined)<=0) {
+    throw createError({statusCode:409,data:{message:'游戏账号标识不可用，请管理员核对。'}})
+  }
+  const changed=await change(`UPDATE users SET game_account_id=?,game_account_joined=? WHERE id=? AND username=?
+    AND game_status='created' AND game_account_id IS NULL`,[game.id,Number(game.joined),id,username])
+  if(!changed.affectedRows) {
+    const existing=await readStoreIdentity(id)
+    if(existing?.game_account_id!==game.id || Number(existing.game_account_joined)!==Number(game.joined)) {
+      throw createError({statusCode:409,data:{message:'绑定状态已改变，请刷新账户。'}})
+    }
+  }
+}
+export async function bindNewGameIdentity(userId:number,username:string) {
+  // Used immediately after SOAP confirms creation; never claim a pre-existing account.
+  const account=await getGameAccount(username)
+  const age=account ? Date.now()/1000-Number(account.joined) : Number.POSITIVE_INFINITY
+  if(!account || age<-300 || age>300) throw createError({statusCode:409,data:{message:'无法确认刚创建的游戏账号身份。'}})
+  await recordIdentity(userId,username,account)
+}
+export async function bindStoreLegacyIdentity(userId:number) {
+  const user=await readStoreIdentity(userId)
+  if(user?.game_account_id) return
+  if(!user?.verifiedUnix || user.game_status!=='created') {
+    throw createError({statusCode:409,data:{message:'社区邮箱与游戏账号需先完成验证和创建。'}})
+  }
+  const account=await getGameAccount(user.username)
+  // A pre-upgrade automatic signup occurred close to email activation. Older
+  // ambiguous or separately created accounts need an operator, not a name-only link.
+  const offset=account ? Number(account.joined)-Number(user.verifiedUnix) : Number.POSITIVE_INFINITY
+  if(!account || offset < -30 || offset > 600) {
+    throw createError({statusCode:409,data:{message:'无法自动核对旧游戏账号的创建记录，请管理员核验。不会接管同名账号。'}})
+  }
+  await recordIdentity(userId,user.username,account)
+}
+type StoreCharacter = RowDataPacket & {guid:number;name:string;level:number}
+export async function getStoreCharacters(user:LinkedUser | undefined, guid?:number) {
+  if(!user?.game_account_id || !user.game_account_joined || user.game_status!=='created') return []
+  const params:(number|string)[]=[user.game_account_id, user.username.toUpperCase(),Number(user.game_account_joined)]
+  if(guid!==undefined) params.push(guid)
+  return selectGame<StoreCharacter>(`SELECT c.guid,c.name,c.level FROM acore_characters.characters c JOIN acore_auth.account a ON a.id=c.account
+    WHERE a.id=? AND a.username=? AND UNIX_TIMESTAMP(a.joindate)=? AND c.deleteDate IS NULL AND c.name<>'' ` +
+    (guid!==undefined?'AND c.guid=? ':'')+'ORDER BY c.level DESC,c.guid LIMIT 50',params)
+}
+export async function getStoreItems(ids:number[]) {
+  const keys=[...new Set(ids)]
+  if(!keys.length) return []
+  if(keys.length>100||keys.some(id=>!Number.isSafeInteger(id)||id<1||id>16777215)) throw createError({statusCode:400,data:{message:'物品编号不正确。'}})
+  const items=await selectGame<(RowDataPacket & {id:number;name:string;maxStack:number})>(
+    'SELECT entry AS id,name,stackable AS maxStack FROM acore_world.item_template WHERE entry IN ('+keys.map(()=>'?').join(',')+')',keys)
+  return items.map(item=>({id:item.id,name:item.name,maxStack:item.maxStack>0?item.maxStack:1}))
+}

@@ -29,7 +29,7 @@ export function getGameDirectory(): Promise<Game> {
   if (snapshot && Date.now()<snapshot.until) return Promise.resolve(snapshot.data)
   if (building) return building
   building = buildDirectory().then(data => {
-    snapshot={data,until:Date.now()+(data.status.state === 'unavailable' ? 5000 : 20000)}
+    snapshot={data,until:Date.now()+(data.status.state === 'unavailable' ? 5000 : 14000)}
     return data
   }).finally(() => {building=undefined})
   return building

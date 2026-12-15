@@ -11,6 +11,12 @@ const draft = reactive({ category:'',title:'',body:'' })
 const expanded = ref(false)
 function toggle() { expanded.value = !expanded.value; draft.category ||= category.value || data.value?.categories[0]?.slug || '' }
 function publish() { return submit<{id:number}>('post',draft,async result => { await navigateTo('/forum/' + result.id) }) }
+usePortalLiveRefresh(async signal=>{
+  if(expanded.value || pending.value) return
+  const at=route.fullPath
+  const updated=await $fetch<Paged<Post>&{categories:Board[]}>('/api/community/forum',{query:query.value,signal})
+  if(route.fullPath===at && !expanded.value) data.value=updated
+})
 </script>
 <template>
   <div class="frame page">

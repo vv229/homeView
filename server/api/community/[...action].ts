@@ -30,7 +30,7 @@ const announcementColumns = 'id,slug,category,title,summary,published_at'
 const posts = `SELECT p.id,p.title,p.featured,p.created_at,c.slug AS category,c.name AS category_name,
  COALESCE(u.display_name,'社区运营') AS author,
  (SELECT COUNT(*) FROM forum_replies r WHERE r.post_id=p.id) AS replies
- FROM forum_posts p JOIN forum_categories c ON c.id=p.category_id LEFT JOIN users u ON u.id=p.user_id`
+ FROM forum_posts p JOIN forum_categories c ON c.id=p.category_id LEFT JOIN users u ON u.id=p.user_id LEFT JOIN forum_hidden_posts hp ON hp.post_id=p.id WHERE hp.post_id IS NULL`
 
 async function read(event: H3Event, action: string) {
   const q = getQuery(event)
@@ -42,7 +42,7 @@ async function read(event: H3Event, action: string) {
   if (action === 'home') {
     const [announcements, featured, game] = await Promise.all([
       rows('SELECT ' + announcementColumns + ' FROM announcements WHERE published_at<=UTC_TIMESTAMP() ORDER BY published_at DESC,id DESC LIMIT 4'),
-      rows(posts + ' WHERE p.featured=TRUE ORDER BY p.created_at DESC,p.id DESC LIMIT 4'),
+      rows(posts + ' AND p.featured=TRUE ORDER BY p.created_at DESC,p.id DESC LIMIT 4'),
       getGameDirectory(),
     ])
     return { announcements, featured, game }
@@ -66,7 +66,7 @@ async function read(event: H3Event, action: string) {
     if (category.length > 40) fail(400, '论坛分类不正确。')
     const [categories, items] = await Promise.all([
       rows('SELECT slug,name,description FROM forum_categories ORDER BY sort_order,id'),
-      rows(posts + (category ? ' WHERE c.slug=?' : '') + ' ORDER BY p.featured DESC,p.created_at DESC,p.id DESC LIMIT 21 OFFSET ' + offset, category ? [category] : []),
+      rows(posts + (category ? ' AND c.slug=?' : '') + ' ORDER BY p.featured DESC,p.created_at DESC,p.id DESC LIMIT 21 OFFSET ' + offset, category ? [category] : []),
     ])
     return { categories, items: items.slice(0,20), next: items.length > 20, page }
   }
@@ -74,7 +74,7 @@ async function read(event: H3Event, action: string) {
     const id = numeric(q.id)
     const { page, offset } = pagination(event)
     const [[item], replies] = await Promise.all([
-      rows(posts.replace('SELECT p.id', 'SELECT p.body,p.id') + ' WHERE p.id=?', [id]),
+      rows(posts.replace('SELECT p.id', 'SELECT p.body,p.id') + ' AND p.id=?', [id]),
       rows('SELECT r.id,r.body,r.created_at,u.display_name AS author FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.post_id=? ORDER BY r.id LIMIT 21 OFFSET ' + offset, [id]),
     ])
     if (!item) fail(404, '帖子不存在。')
@@ -157,7 +157,7 @@ async function write(event: H3Event, action: string) {
   } else if (action === 'reply') {
     const id = numeric(b.id), body = field(b.body,2,4000,'回复')
     await authLimit(event,'reply:' + user.id,30)
-    const result = await change('INSERT INTO forum_replies (post_id,user_id,body) SELECT id,?,? FROM forum_posts WHERE id=?',[user.id,body,id])
+    const result = await change('INSERT INTO forum_replies (post_id,user_id,body) SELECT id,?,? FROM forum_posts WHERE id=? AND NOT EXISTS (SELECT 1 FROM forum_hidden_posts WHERE post_id=forum_posts.id)',[user.id,body,id])
     if (!result.affectedRows) fail(404,'帖子不存在。')
   } else if (action === 'unlink') {
     const result = await change('DELETE FROM user_characters WHERE id=? AND user_id=?',[numeric(b.id),user.id])
@@ -174,7 +174,7 @@ async function write(event: H3Event, action: string) {
         if (existing.product_id !== productId) fail(409,'该请求已用于其他商品。')
         return { ok:true, id:existing.id }
       }
-      const [item] = await rows<{ name:string; cost:number; stock:number }>('SELECT name,cost,stock FROM shop_products WHERE id=? AND active=TRUE FOR UPDATE',[productId],db)
+      const [item] = await rows<{ name:string; cost:number; stock:number }>('SELECT name,cost,stock FROM shop_products WHERE id=? AND active=TRUE AND game_item_id IS NULL FOR UPDATE',[productId],db)
       if (!item || item.stock < 1) fail(409,'商品已下架或兑换完毕。')
       if (account.balance < item.cost) fail(409,'积分不足。')
       await change('UPDATE points_accounts SET balance=balance-? WHERE user_id=?',[item.cost,user.id],db)
