@@ -2,7 +2,7 @@ import mysql, {type Pool,type RowDataPacket} from 'mysql2/promise'
 import { change, rows } from './community-db'
 
 let pool:Pool|undefined
-function shopGamePool() {
+export function shopGamePool() {
   if(process.env.AC_READ_ENABLED!=='true') throw createError({statusCode:503,data:{message:'尚未配置游戏数据库的只读连接。'}})
   const host=process.env.AC_DB_HOST || '127.0.0.1'
   if(!['127.0.0.1','localhost','::1'].includes(host) || !process.env.AC_DB_USER || !process.env.AC_DB_PASSWORD) {

@@ -63,6 +63,36 @@ const pages=computed(()=>Math.max(1,Math.ceil(filteredProducts.value.length/page
 const displayed=computed(()=>filteredProducts.value.slice((pageIndex.value-1)*pageSize,pageIndex.value*pageSize))
 watch([keyword,activeCategory,minPrice,maxPrice,sortBy],()=>{pageIndex.value=1})
 watch(pages,n=>{if(pageIndex.value>n)pageIndex.value=n})
+const tooltip=shallowRef<{product:Item;anchor:HTMLElement;pinned:boolean}|null>(null)
+let hoverTimer:ReturnType<typeof setTimeout>|undefined, hideTimer:ReturnType<typeof setTimeout>|undefined
+let suppressFocus=false
+function clearTooltipTimers() {clearTimeout(hoverTimer);clearTimeout(hideTimer)}
+function closeTooltip(restore=false) {
+  clearTooltipTimers()
+  const current=tooltip.value
+  tooltip.value=null
+  if(restore && current?.pinned && current.anchor.isConnected) {
+    suppressFocus=true;current.anchor.focus({preventScroll:true});suppressFocus=false
+  }
+}
+function enterTooltip(event:Event,product:Item) {
+  if(suppressFocus || tooltip.value?.pinned || (event instanceof PointerEvent && event.pointerType!=='mouse' && event.pointerType!=='pen')) return
+  clearTooltipTimers()
+  const anchor=event.currentTarget as HTMLElement
+  hoverTimer=setTimeout(()=>{tooltip.value={product,anchor,pinned:false}},event.type==='focus'?0:145)
+}
+function leaveTooltip() {
+  clearTooltipTimers()
+  if(!tooltip.value?.pinned) hideTimer=setTimeout(()=>closeTooltip(),180)
+}
+function pinTooltip(event:MouseEvent,product:Item) {
+  clearTooltipTimers()
+  if(tooltip.value?.pinned&&tooltip.value.product.id===product.id){closeTooltip(true);return}
+  tooltip.value={product,anchor:event.currentTarget as HTMLElement,pinned:true}
+}
+watch([pageIndex,keyword,activeCategory,minPrice,maxPrice,sortBy,selected,showFilters],()=>closeTooltip())
+watch(()=>displayed.value.map(item=>item.id).join(','),()=>closeTooltip())
+onBeforeUnmount(clearTooltipTimers)
 const cartCount=computed(()=>cart.value.reduce((sum,row)=>sum+row.quantity,0))
 function applyPrice() {
   const min=draftMin.value===''?null:Number(draftMin.value)
@@ -229,7 +259,13 @@ function redeemDemo() {
         </div>
         <div v-if="displayed.length" class="store-grid">
           <article v-for="item in displayed" :key="item.id" class="store-product">
-            <StoreArtwork :category="item.category" :src="item.catalog_image" :name="item.name" :service="item.game_service" />
+            <button type="button" class="store-icon-detail" :aria-label="'查看 '+item.name+' 详情'" aria-haspopup="dialog"
+              :aria-expanded="tooltip?.product.id===item.id && tooltip.pinned"
+              :aria-describedby="tooltip?.product.id===item.id && !tooltip.pinned ? 'shop-item-details' : undefined"
+              @pointerenter="enterTooltip($event,item)" @pointerleave="leaveTooltip"
+              @focus="enterTooltip($event,item)" @blur="leaveTooltip" @click="pinTooltip($event,item)">
+              <StoreArtwork :category="item.category" :src="item.catalog_image" :name="item.name" :service="item.game_service" />
+            </button>
             <div class="store-product-body">
               <div class="store-product-heading"><h3>{{ item.name }}</h3>
                 <p class="store-product-meta">{{ item.catalog_tag || catalogCategory(item.category).label }}<span v-if="item.game_service"> · 下次登录使用</span><span v-else-if="!item.game_item_id"> · 演示，不发货</span><span v-else-if="item.game_item_count>1"> · 每份 {{ item.game_item_count }} 件</span></p>
@@ -316,9 +352,11 @@ function redeemDemo() {
       </ul>
     </section>
   </div>
+  <ShopItemTooltip v-if="tooltip" v-bind="tooltip" @close="closeTooltip(true)" @enter="clearTooltipTimers" @leave="leaveTooltip" />
 </template>
 
 <style scoped>
+.store-icon-detail{display:block;width:100%;padding:0;border:0;border-radius:8px;cursor:help;text-align:initial}.store-icon-detail:focus-visible{outline:2px solid #ffe293;outline-offset:3px}
 .store-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid #273a55;padding:3px 0 20px}
 .store-heading h1{font-size:clamp(1.72rem,4vw,2.35rem);line-height:1.08;letter-spacing:-.035em;font-weight:850;color:#f1f8ff}
 .store-heading p{margin:.45rem 0 0;color:#8caccc;font-size:.9rem}

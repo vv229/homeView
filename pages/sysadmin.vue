@@ -18,7 +18,41 @@ const points=reactive({delta:0,reason:'',requestKey:''})
 const moderation=ref<Post|null>(null), moderationReason=ref('')
 const blank=()=>({id:null as number|null,sku:'',name:'',description:'',cost:1 as number|'',stock:0 as number|'',active:false,game_item_id:0,game_item_count:1,category:'other' as CatalogCategory,catalog_tag:'',catalog_image:'',compare_cost:null as number|null})
 const product=reactive(blank())
-function edit(item:Goods) { fromPending.value=false; Object.assign(product,blank(),{...item,category:catalogCategory(item.category).key,active:Boolean(item.active),game_item_id:item.game_item_id ?? 0}) }
+const productDialog=ref<HTMLDialogElement|null>(null)
+const productError=ref('')
+const savingProduct=ref(false)
+let opener:HTMLElement|null=null
+function openProduct() {
+ const dialog=productDialog.value
+ if(!dialog || dialog.open) return
+ opener=document.activeElement instanceof HTMLElement ? document.activeElement : null
+ productError.value=''
+ dialog.showModal()
+}
+function addProduct() { fromPending.value=false; Object.assign(product,blank()); openProduct() }
+function closeProduct() { if(!savingProduct.value) productDialog.value?.close() }
+function resetProductDialog() {
+ Object.assign(product,blank());fromPending.value=false;productError.value=''
+ const target=opener?.isConnected ? opener : document.querySelector<HTMLElement>('.tabs button.active')
+ opener=null
+ target?.focus({preventScroll:true})
+}
+async function saveProduct() {
+ if(savingProduct.value) return
+ savingProduct.value=true;productError.value='';feedback.value=''
+ try {
+  await $fetch('/api/sysadmin/product',{method:'POST',body:{...product,fromPending:fromPending.value}})
+  // Keep the current pending search, cursor, and page instead of navigating away.
+  if(fromPending.value && pendingResults.value) {
+   pendingResults.value={...pendingResults.value,items:pendingResults.value.items.filter(item=>item.id!==product.game_item_id)}
+  }
+  productDialog.value?.close()
+  await refresh()
+  feedback.value='商品已保存。'
+ } catch(e) { productError.value=friendlyError(e) }
+ finally { savingProduct.value=false }
+}
+function edit(item:Goods) { fromPending.value=false; Object.assign(product,blank(),{...item,category:catalogCategory(item.category).key,active:Boolean(item.active),game_item_id:item.game_item_id ?? 0});openProduct() }
 type WorldItem={id:number;name:string;displayId:number;itemClass:number}
 const pendingTerm=ref('')
 const appliedPendingTerm=ref('')
@@ -51,7 +85,7 @@ function chooseGameItem(item:WorldItem) {
  Object.assign(product,blank(),{sku:'game-'+item.id,name:item.name,description:'游戏物品 #'+item.id,game_item_id:item.id,category,
    catalog_image:item.displayId>0?'/shop-art/game/'+item.displayId+'.png':'',cost:'',stock:''})
  fromPending.value=true
- tab.value='goods'
+ openProduct()
 }
 async function submit(action:string,body:Record<string,unknown>,reset?:()=>void) {
  if(pending.value) return
@@ -109,16 +143,7 @@ const states:Record<string,string>={not_created:'未建号',processing:'处理�
     <div class="actions" aria-label="物品分页"><button type="button" class="button quiet" :disabled="pendingLoading || pendingHistory.length===1" @click="findPending(-1)">上一页</button><span>第 {{ pendingHistory.length }} 页</span><button type="button" class="button quiet" :disabled="pendingLoading || pendingResults?.next==null" @click="findPending(1)">下一页</button></div>
    </section>
    <section v-else-if="tab==='goods'" class="panel section-card page-stack">
-    <div class="section-header"><h2>{{ product.id ? '编辑商品' : '新建商品' }}</h2><NuxtLink class="text-link" to="/sysadmin/heirlooms">传家宝上架工具 →</NuxtLink></div>
-    <form class="form-grid" @submit.prevent="submit('product',{...product,fromPending},()=>{Object.assign(product,blank());fromPending=false;pendingResults=null})">
-     <div class="split"><label>SKU<input v-model="product.sku" maxlength="50" required></label><label>名称<input v-model="product.name" maxlength="100" required></label></div>
-     <label>说明<input v-model="product.description" maxlength="240" required></label>
-     <div class="split"><label>积分价格<input v-model.number="product.cost" type="number" min="1" max="100000000" required></label><label>库存<input v-model.number="product.stock" type="number" min="0" max="100000000" required></label></div>
-     <div class="split"><label>游戏物品 ID<input v-model.number="product.game_item_id" type="number" min="1" max="4294967295" required></label><label>每份发货数量<input v-model.number="product.game_item_count" type="number" min="1" max="1000" required></label></div>
-     <div class="split"><label>商品分类<select v-model="product.category"><option v-for="entry in catalogCategories" :key="entry.key" :value="entry.key">{{ entry.label }}</option></select></label><label>商品标签（选填）<input v-model="product.catalog_tag" maxlength="40" placeholder="例如：物理系"></label></div>
-     <div class="split"><label>原积分价（选填）<input v-model.number="product.compare_cost" type="number" :min="Number(product.cost)+1" max="100000000" placeholder="留空不显示划线价"></label><label>商品图路径（选填）<input v-model="product.catalog_image" maxlength="240" placeholder="/shop-art/example.webp"></label></div>
-     <div class="actions"><label class="check"><input v-model="product.active" type="checkbox"> 上架</label><button class="button primary" :disabled="pending">保存商品</button><button type="button" class="button quiet" @click="Object.assign(product,blank());fromPending=false">清空</button></div>
-    </form>
+    <div class="section-header"><h2>商品管理</h2><div class="actions"><NuxtLink class="text-link" to="/sysadmin/heirlooms">传家宝上架工具 →</NuxtLink><button type="button" class="button primary" @click="addProduct">新建商品</button></div></div>
     <ul class="mini-list"><li v-for="item in data.products" :key="item.id"><div><strong>{{ item.name }} · {{ item.sku }}</strong><br><span class="muted">{{ item.active ? '已上架' : '已下架' }} · {{ catalogCategory(item.category).label }} · {{ item.cost }} 积分 · 库存 {{ item.stock }} · {{ item.game_service ? '原生角色服务' : item.game_item_id ? '物品 #'+item.game_item_id : '未关联游戏物品' }}</span></div><div class="actions"><button v-if="!item.game_service" class="button quiet" @click="edit(item)">编辑</button><button class="button quiet" :disabled="pending || (!item.active && !item.game_item_id && !item.game_service)" @click="submit('product-active',{id:item.id,active:!item.active})">{{ item.active ? '下架' : '上架' }}</button></div></li></ul>
    </section>
    <section v-else class="panel section-card page-stack">
@@ -127,6 +152,25 @@ const states:Record<string,string>={not_created:'未建号',processing:'处理�
     <p v-if="!data.orders.length" class="muted">暂无订单。</p>
     <ul class="mini-list"><li v-for="order in data.orders" :key="order.id"><span>#{{ order.id }} · {{ order.character_name }} · {{ order.total_cost }} 积分 · 账号 #{{ order.user_id }} · {{ order.game_service ? storeServices[order.game_service]?.name : '邮件物品' }}</span><strong>{{ order.game_service && order.state==='sent' ? '服务已激活' : states[order.state] ?? order.state }}</strong></li></ul>
    </section>
+   <dialog ref="productDialog" class="product-dialog panel section-card" aria-labelledby="product-dialog-title" @cancel.prevent="closeProduct" @close="resetProductDialog">
+    <div class="section-header">
+     <h2 id="product-dialog-title">{{ product.id ? '编辑商品' : fromPending ? '填写上架资料' : '新建商品' }}</h2>
+     <button type="button" class="button quiet" :disabled="savingProduct" @click="closeProduct">关闭</button>
+    </div>
+    <p v-if="productError" class="notice" role="alert">{{ productError }}</p>
+    <form class="form-grid" @submit.prevent="saveProduct">
+     <fieldset class="form-grid product-fields" :disabled="savingProduct">
+     <div class="split"><label>SKU<input v-model="product.sku" maxlength="50" required autofocus></label><label>名称<input v-model="product.name" maxlength="100" required></label></div>
+     <label>说明<input v-model="product.description" maxlength="240" required></label>
+     <div class="split"><label>积分价格<input v-model.number="product.cost" type="number" min="1" max="100000000" required></label><label>库存<input v-model.number="product.stock" type="number" min="0" max="100000000" required></label></div>
+     <div class="split"><label>游戏物品 ID<input v-model.number="product.game_item_id" type="number" min="1" max="4294967295" required></label><label>每份发货数量<input v-model.number="product.game_item_count" type="number" min="1" max="1000" required></label></div>
+     <div class="split"><label>商品分类<select v-model="product.category"><option v-for="entry in catalogCategories" :key="entry.key" :value="entry.key">{{ entry.label }}</option></select></label><label>商品标签（选填）<input v-model="product.catalog_tag" maxlength="40" placeholder="例如：物理系"></label></div>
+     <div class="split"><label>原积分价（选填）<input v-model.number="product.compare_cost" type="number" :min="Number(product.cost)+1" max="100000000" placeholder="留空不显示划线价"></label><label>商品图路径（选填）<input v-model="product.catalog_image" maxlength="240" placeholder="/shop-art/example.webp"></label></div>
+      <label class="check"><input v-model="product.active" type="checkbox"> 上架</label>
+     </fieldset>
+     <div class="actions"><button class="button primary" :disabled="savingProduct">{{ savingProduct ? '保存中…' : '保存商品' }}</button><button type="button" class="button quiet" :disabled="savingProduct" @click="closeProduct">取消</button></div>
+    </form>
+   </dialog>
   </template>
  </div>
 </template>
@@ -136,4 +180,9 @@ const states:Record<string,string>={not_created:'未建号',processing:'处理�
 .check{display:flex !important;align-items:center;gap:.5rem}
 .check input{width:auto}
 .search-field{background:#0d1628;border:1px solid var(--border);border-radius:6px;padding:6px}
+.product-dialog{position:fixed;margin:auto;width:min(44rem,calc(100% - 2rem));max-width:none;max-height:calc(100dvh - 2rem);overflow:auto;overscroll-behavior:contain;background:#111b2d;color:inherit}
+.product-dialog::backdrop{background:#040a14b8}
+.product-fields{min-width:0}
+.product-dialog .notice{margin-bottom:1rem}
+:global(html:has(.product-dialog[open])){overflow:hidden;scrollbar-gutter:stable}
 </style>
