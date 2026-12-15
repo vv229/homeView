@@ -36,6 +36,8 @@ npm run dev
 
 把 `.env.example` 中新增的邮件字段补到原有 `.env`，不要覆盖已有数据库配置。设置 `PUBLIC_SITE_URL`、`SMTP_HOST`、`SMTP_PORT`、`SMTP_FROM`、`SMTP_USER`、`SMTP_PASSWORD`。前两项分别是用户实际访问的网站地址和邮箱服务商的 SMTP 主机；需要时使用服务商签发的应用专用密码。不要把任何密码提交到 Git。公网部署的 `PUBLIC_SITE_URL` 应使用 HTTPS，且发件地址应经邮件服务商授权。回环网址只供同一台电脑测试。
 
+如果已确认 SMTP 的 IPv6 路径可用，但站点发信报 DNS 错误（例如 163 的 `smtp.163.com:465`），可追加 `SMTP_IP_FAMILY=6`。若仅 IPv4 可用，则使用 `4`。留空保持默认解析。设置后仍保留域名作为 `SMTP_HOST`，不要填固定 IP，不跳过 TLS 证书验证。
+
 邮箱和用户名分别唯一，不区分大小写；成功发送后邮件链接 30 分钟有效。打开链接后输入注册密码确认，未确认不能登录。注册信息相同可重新提交以发新链接。生产 SMTP 使用 TLS；本地 `SMTP_LOCAL_TEST=true` 仅允许连接回环地址的测试收件服务，不用于真实邮箱。
 
 ## AzerothCore 游戏数据与账号
