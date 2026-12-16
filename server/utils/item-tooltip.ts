@@ -1,7 +1,6 @@
 import type { RowDataPacket } from 'mysql2/promise'
 import type { GameItemTooltip } from '../../shared/item-tooltip'
 import { shopGamePool } from './store-game-data'
-import { formatTooltipTime, gameTooltipTables, scalingBonuses, spellDescription } from './item-tooltip-dbc'
 
 // AzerothCore WotLK item_template: https://www.azerothcore.org/wiki/item_template
 const statFields=Array.from({length:10},(_,i)=>['stat_type'+(i+1),'stat_value'+(i+1)]).flat()
@@ -48,49 +47,14 @@ async function load(itemId:number):Promise<GameItemTooltip|null> {
   const c=n('class'), sub=n('subclass'), flags=BigInt(String(record.Flags??0))
   const bond=n('bonding')
   const stats=[]
-  const equipment:NonNullable<GameItemTooltip['equipment']>=[]
   for(let s=1;s<=10;s++) {
     const value=n('stat_value'+s), type=n('stat_type'+s)
-    if(!value)continue
-    const label=statNames[type]??'属性 #'+type
-    if(type>=12&&statNames[type])equipment.push({label,value})
-    else stats.push({label,value})
+    if(value) stats.push({label:statNames[type]??'属性 #'+type,value})
   }
-  const distributionId=n('ScalingStatDistribution')
-  const effectSlots=Array.from({length:5},(_,i)=>({slot:i+1,id:n('spellid_'+(i+1)),trigger:n('spelltrigger_'+(i+1))}))
-    .filter(effect=>effect.id>0&&effect.id!==483&&effect.id!==55884)
-  const effects:GameItemTooltip['effects']=[]
-  if(distributionId||effectSlots.length){
-    const tables=await gameTooltipTables()
-    let extras:ItemRow|undefined
-    try {
-      const cooldowns=effectSlots.filter(x=>x.trigger===0).flatMap(({slot})=>['spellcooldown_'+slot,'spellcategorycooldown_'+slot])
-      const keys=[...(distributionId&&tables.distribution&&tables.values?['ScalingStatValue']:[]),...cooldowns]
-      if(keys.length) {
-        const [[detail]]=await pool.execute<ItemRow[]>('SELECT '+keys.join(',')+' FROM acore_world.item_template WHERE entry=?',[itemId])
-        extras=detail
-      }
-    } catch { /* Extended per-item reads are optional; retain the core tooltip. */ }
-    const preferred=Number(process.env.AC_TOOLTIP_REFERENCE_LEVEL)
-    const level=Number.isInteger(preferred)&&preferred>0&&preferred<=80?preferred:0
-    const bonuses=scalingBonuses(tables.distribution,tables.values,distributionId,Number(extras?.ScalingStatValue),level)
-    if(bonuses) {
-      stats.length=0;equipment.length=0
-      for(const {type,value} of bonuses.stats) equipment.push({label:statNames[type]??'属性 #'+type,value,level:bonuses.level})
-    } else if(itemId===44097&&distributionId>0&&!equipment.some(stat=>stat.label==='韧性等级')) {
-      // This exact catalog item is documented by the supplied in-game tooltip.
-      // Without client scaling data, don't copy its displayed character value.
-      equipment.push({label:'韧性等级'})
-    }
-    for(const {slot,id,trigger} of effectSlots) {
-      let effectText=spellDescription(tables.spell,tables.durations,id)
-      if(itemId===44097&&id===42292&&trigger===0&&!/\p{Script=Han}/u.test(effectText)) {
-        effectText='解除移动限制和使角色失去控制的效果。'
-      }
-      const ms=trigger===0?Math.max(Number(extras?.['spellcooldown_'+slot])||0,Number(extras?.['spellcategorycooldown_'+slot])||0):0
-      effects.push({id,label:triggers[trigger]??'关联',...(effectText?{text:effectText}:{}),
-        ...(ms>0&&ms<=86400000?{cooldown:formatTooltipTime(ms)}:{})})
-    }
+  const effects=[]
+  for(let s=1;s<=5;s++) {
+    const id=n('spellid_'+s), trigger=n('spelltrigger_'+s)
+    if(id>0 && id!==483 && id!==55884) effects.push({id,label:triggers[trigger]??'关联'})
   }
   const damage=[]
   for(let s=1;s<=2;s++) {
@@ -103,7 +67,7 @@ async function load(itemId:number):Promise<GameItemTooltip|null> {
     kind:(c===2?weapon[sub]:c===4?armor[sub]:null)||classNames[c]||'',slot:slots[n('InventoryType')]||'',
     itemLevel:n('ItemLevel'),requiredLevel:n('RequiredLevel'),armor:n('armor'),block:n('block'),scaling:n('ScalingStatDistribution')>0,
     unique:(flags&0x080000n)!==0n,races:[...restrict(n('AllowableRace'),races),...(faction===1?['仅部落']:faction===2?['仅联盟']:[])],
-    classes:restrict(n('AllowableClass'),classes),stats,equipment,damage,speed:c===2&&damage.length?n('delay')/1000:0,effects}
+    classes:restrict(n('AllowableClass'),classes),stats,damage,speed:c===2&&damage.length?n('delay')/1000:0,effects}
 }
 
 const cache=new Map<number,{expires:number;value:Promise<GameItemTooltip|null>}>()

@@ -12,8 +12,7 @@
     "typecheck": "nuxt typecheck",
     "test:smoke": "node --env-file-if-exists=.env test/smoke.mjs",
     "admin:bootstrap": "node --env-file-if-exists=.env scripts/admin.mjs",
-    "icons:import": "node tools/game-icons/import.mjs",
-    "tooltips:import": "node tools/game-icons/tooltip-import.mjs"
+    "icons:import": "node tools/game-icons/import.mjs"
   },
   "devDependencies": {
     "@tailwindcss/typography": "^0.5.10",
@@ -30,7 +29,8 @@
   "dependencies": {
     "@lucide/vue": "1.92.0",
     "mysql2": "3.27.0",
-    "nodemailer": "10.6.7"
+    "nodemailer": "10.6.7",
+    "parse5": "7.3.0"
   },
   "engines": {
     "node": ">=22.13.0"
